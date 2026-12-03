@@ -13,11 +13,15 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.reportebarreras.data.ReportStatusTracker
+import com.example.reportebarreras.data.SupabaseRepository
 
 object ReportHistoryRoute {
     const val ROUTE = "history"
@@ -29,10 +33,19 @@ fun ReportHistoryScreen(
     onBack: () -> Unit,
     vm: ReportHistoryViewModel = viewModel()
 ) {
+    val context = LocalContext.current
     val listState = rememberLazyListState()
 
     LaunchedEffect(Unit) {
         vm.cargarReportes(refresh = true)
+    }
+
+    // Marcar estados actuales como vistos para limpiar el badge
+    LaunchedEffect(vm.reportes) {
+        val userId = SupabaseRepository.getCurrentUserId()
+        if (userId != null && vm.reportes.isNotEmpty()) {
+            ReportStatusTracker.markAllSeen(context, userId, vm.reportes)
+        }
     }
 
     val shouldLoadMore = remember {
@@ -55,27 +68,34 @@ fun ReportHistoryScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        "Mis Reportes",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Volver",
-                            tint = MaterialTheme.colorScheme.primary
+            Column {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "Mis Reportes",
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground
                         )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Volver",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background
+                    )
                 )
-            )
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
+                )
+            }
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
@@ -86,13 +106,19 @@ fun ReportHistoryScreen(
                 .padding(horizontal = 16.dp)
         ) {
             when {
-                vm.isInitialLoading && vm.reportes.isEmpty() -> {
-                    CircularProgressIndicator(
+                (vm.isInitialLoading || !vm.hasLoadedOnce) && vm.reportes.isEmpty() -> {
+                    LazyColumn(
                         modifier = Modifier
-                            .align(Alignment.Center)
+                            .fillMaxSize()
                             .semantics { contentDescription = "Cargando reportes..." },
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp),
+                        userScrollEnabled = false
+                    ) {
+                        items(5) {
+                            ReporteCardSkeleton()
+                        }
+                    }
                 }
 
                 vm.errorMessage != null && vm.reportes.isEmpty() -> {
@@ -105,9 +131,13 @@ fun ReportHistoryScreen(
                     ) {
                         Text(
                             text = vm.errorMessage ?: "Error al cargar reportes.",
+                            fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.error
                         )
-                        Button(onClick = { vm.cargarReportes(refresh = true) }) {
+                        OutlinedButton(
+                            onClick = { vm.cargarReportes(refresh = true) },
+                            shape = MaterialTheme.shapes.large
+                        ) {
                             Text("Reintentar")
                         }
                     }
@@ -116,11 +146,19 @@ fun ReportHistoryScreen(
                 vm.reportes.isEmpty() -> {
                     Column(
                         modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            "Aún no has enviado ningún reporte.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = "Sin reportes todavía",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "Tus reportes enviados aparecerán aquí.",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
                         )
                     }
                 }
@@ -129,7 +167,8 @@ fun ReportHistoryScreen(
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(top = 14.dp, bottom = 28.dp)
                     ) {
                         items(
                             items = vm.reportes,
@@ -139,21 +178,8 @@ fun ReportHistoryScreen(
                         }
 
                         if (vm.isLoadingMore) {
-                            item(key = "loading_more_footer") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(16.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .semantics { contentDescription = "Cargando más reportes..." },
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
+                            item(key = "loading_more_skeleton") {
+                                ReporteCardSkeleton()
                             }
                         } else if (vm.errorMessage != null) {
                             item(key = "pagination_error_footer") {
@@ -165,6 +191,7 @@ fun ReportHistoryScreen(
                                 ) {
                                     Text(
                                         text = vm.errorMessage ?: "",
+                                        fontSize = 13.sp,
                                         color = MaterialTheme.colorScheme.error
                                     )
                                     TextButton(onClick = { vm.cargarReportes() }) {

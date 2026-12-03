@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.reportebarreras.data.Reporte
 import com.example.reportebarreras.data.ReportesRepository
 import com.example.reportebarreras.data.SupabaseRepository
 import com.example.reportebarreras.data.UploadedPhoto
@@ -69,6 +70,12 @@ class CreateReportViewModel(
 
     var feedback by mutableStateOf<UiFeedback?>(null)
         private set
+
+    var statusUpdatesCount by mutableStateOf(0)
+        private set
+
+    val hasStatusUpdates: Boolean
+        get() = statusUpdatesCount > 0
 
     val canAddMorePhotos: Boolean
         get() = photoPaths.size < MAX_PHOTOS
@@ -147,6 +154,20 @@ class CreateReportViewModel(
 
     fun clearFeedback() {
         feedback = null
+    }
+
+    fun checkStatusUpdates(countChanges: (userId: String, reportes: List<Reporte>) -> Int) {
+        val userId = repository.getCurrentUserId() ?: return
+        viewModelScope.launch {
+            repository.getReportesByCurrentUser(limit = 50, offset = 0)
+                .onSuccess { list ->
+                    statusUpdatesCount = countChanges(userId, list)
+                }
+        }
+    }
+
+    fun clearStatusBadge() {
+        statusUpdatesCount = 0
     }
 
     private fun clearForm() {

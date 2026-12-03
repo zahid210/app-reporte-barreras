@@ -74,6 +74,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.reportebarreras.BuildConfig
+import com.example.reportebarreras.data.ReportStatusTracker
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
@@ -238,7 +239,12 @@ fun CreateReportScreen(
 
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_RESUME -> startLocationUpdates()
+                Lifecycle.Event.ON_RESUME -> {
+                    startLocationUpdates()
+                    vm.checkStatusUpdates { userId, reportes ->
+                        ReportStatusTracker.countStatusChanges(context, userId, reportes)
+                    }
+                }
                 Lifecycle.Event.ON_PAUSE -> fusedLocationClient.removeLocationUpdates(locationCallback)
                 else -> Unit
             }
@@ -247,6 +253,9 @@ fun CreateReportScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             startLocationUpdates()
+            vm.checkStatusUpdates { userId, reportes ->
+                ReportStatusTracker.countStatusChanges(context, userId, reportes)
+            }
         }
 
         onDispose {
@@ -395,14 +404,38 @@ fun CreateReportScreen(
                     }
 
                     IconButton(
-                        onClick = onGoToHistory,
+                        onClick = {
+                            vm.clearStatusBadge()
+                            onGoToHistory()
+                        },
                         enabled = !vm.isUploading && !vm.isLoggingOut
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.List,
-                            contentDescription = "Ver mis reportes",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                        BadgedBox(
+                            badge = {
+                                if (vm.hasStatusUpdates) {
+                                    Badge(
+                                        containerColor = Color(0xFFD32F2F),
+                                        contentColor = Color.White
+                                    ) {
+                                        Text(
+                                            text = if (vm.statusUpdatesCount > 9) "9+" else vm.statusUpdatesCount.toString(),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.List,
+                                contentDescription = if (vm.hasStatusUpdates) {
+                                    "Ver mis reportes (hay cambios de estado)"
+                                } else {
+                                    "Ver mis reportes"
+                                },
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
 
                     IconButton(

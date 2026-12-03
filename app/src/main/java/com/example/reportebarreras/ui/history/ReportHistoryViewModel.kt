@@ -21,6 +21,9 @@ class ReportHistoryViewModel(
     var isInitialLoading by mutableStateOf(false)
         private set
 
+    var hasLoadedOnce by mutableStateOf(false)
+        private set
+
     var isLoadingMore by mutableStateOf(false)
         private set
 
@@ -64,6 +67,7 @@ class ReportHistoryViewModel(
 
             isInitialLoading = false
             isLoadingMore = false
+            hasLoadedOnce = true
         }
     }
 }
