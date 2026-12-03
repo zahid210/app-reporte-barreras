@@ -10,7 +10,6 @@ interface ReportesRepository {
     suspend fun uploadImage(bytes: ByteArray): Result<UploadedPhoto>
     suspend fun saveReporte(
         descripcion: String,
-        severidad: String,
         latitude: Double?,
         longitude: Double?,
         evidencias: List<UploadedPhoto>

@@ -3,7 +3,6 @@ package com.example.reportebarreras.ui.report
 import com.example.reportebarreras.FakeReportesRepository
 import com.example.reportebarreras.MainDispatcherRule
 import com.example.reportebarreras.data.NuevaEvidencia
-import com.example.reportebarreras.data.SeveridadReporte
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -98,7 +97,7 @@ class CreateReportViewModelTest {
     }
 
     @Test
-    fun enviarReporte_withMultiplePhotosAndSeveridad_clearsFormOnSuccess() = runTest {
+    fun enviarReporte_withMultiplePhotos_clearsFormOnSuccess() = runTest {
         val repo = FakeReportesRepository()
         val vm = CreateReportViewModel(
             repository = repo,
@@ -106,7 +105,6 @@ class CreateReportViewModelTest {
             imageCompressor = { byteArrayOf(1, 2, 3) }
         )
         vm.enableGpsFix()
-        vm.onSeveridadSelected(SeveridadReporte.ALTA)
         vm.onPhotoCaptured("/tmp/non_existent_test_photo_1.jpg")
         vm.onPhotoCaptured("/tmp/non_existent_test_photo_2.jpg")
         vm.onDescripcionChange("Vereda rota con desnivel")
@@ -121,10 +119,8 @@ class CreateReportViewModelTest {
         assertEquals(2, repo.uploadCalls)
         assertEquals(1, repo.saveCalls)
         assertEquals(2, repo.lastSavedEvidenciasCount)
-        assertEquals("Alta", repo.lastSavedSeveridad)
         assertTrue(vm.photoPaths.isEmpty())
         assertEquals("", vm.descripcion)
-        assertEquals(SeveridadReporte.MEDIA, vm.severidad)
         assertEquals(false, vm.feedback?.isError)
         assertFalse(vm.isUploading)
     }

@@ -18,12 +18,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,14 +37,18 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mic
@@ -49,11 +58,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -67,12 +74,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.reportebarreras.BuildConfig
-import com.example.reportebarreras.data.SeveridadReporte
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import kotlinx.coroutines.delay
 import java.io.File
 
 object CreateReportRoute {
@@ -91,14 +98,12 @@ fun CreateReportScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val focusManager = LocalFocusManager.current
-    val snackbarHostState = remember { SnackbarHostState() }
     val fusedLocationClient = remember { LocationServices.getFusedLocationProviderClient(context) }
     val imageCapture = remember {
         ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
     }
 
     var activeRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
-    val isKeyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     DisposableEffect(Unit) {
         onDispose {
@@ -107,13 +112,12 @@ fun CreateReportScreen(
         }
     }
 
+    // Auto-ocultar el toast personalizado
     LaunchedEffect(vm.feedback) {
-        val currentFeedback = vm.feedback ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(
-            message = currentFeedback.message,
-            duration = SnackbarDuration.Short
-        )
-        vm.clearFeedback()
+        if (vm.feedback != null) {
+            delay(2800L)
+            vm.clearFeedback()
+        }
     }
 
     val isAnimationEnabled = remember {
@@ -300,124 +304,128 @@ fun CreateReportScreen(
         recognizer.startListening(intent)
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .imePadding()
-                .padding(horizontal = 20.dp, vertical = 10.dp)
-                .clickable(
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() }
-                ) { focusManager.clearFocus() },
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // 1. HEADER COMPACTO (Saludo + GPS badge + Historial + Salir)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() }
+            ) { focusManager.clearFocus() }
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val contentWidth = maxWidth - 48.dp
+            val cameraHeight = contentWidth.coerceIn(260.dp, 320.dp)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Hola, ${userEmail.substringBefore("@")}",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                // 1. HEADER COMPACTO (Saludo + GPS pill + Historial + Salir)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Hola, ${userEmail.substringBefore("@")}",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
 
-                    Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
 
-                    val gpsLabel = when {
-                        !vm.locationPermissionGranted -> "GPS sin permiso · Toca aquí"
-                        !vm.gpsEnabled -> "GPS apagado · Activar"
-                        vm.hasGpsFix -> "GPS activo"
-                        else -> "Buscando señal GPS…"
-                    }
-                    val gpsBg = if (vm.isGpsReady) {
-                        Color(0xFF2E7D32).copy(alpha = 0.14f)
-                    } else {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    }
-                    val gpsFg = if (vm.isGpsReady) {
-                        Color(0xFF2E7D32)
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    }
+                        val gpsLabel = when {
+                            !vm.locationPermissionGranted -> "GPS sin permiso · Toca aquí"
+                            !vm.gpsEnabled -> "GPS apagado · Activar"
+                            vm.hasGpsFix -> "GPS activo"
+                            else -> "Buscando señal GPS…"
+                        }
+                        val gpsBg = if (vm.isGpsReady) {
+                            Color(0xFF2E7D32).copy(alpha = 0.14f)
+                        } else {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                        }
+                        val gpsFg = if (vm.isGpsReady) {
+                            Color(0xFF2E7D32)
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        }
 
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = gpsBg,
-                        modifier = Modifier.clickable(enabled = !vm.isGpsReady) {
-                            if (!vm.locationPermissionGranted) {
-                                permissionsLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION))
-                            } else if (!vm.gpsEnabled) {
-                                gpsSettingsLauncher.launch(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = gpsBg,
+                            modifier = Modifier.clickable(enabled = !vm.isGpsReady) {
+                                if (!vm.locationPermissionGranted) {
+                                    permissionsLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION))
+                                } else if (!vm.gpsEnabled) {
+                                    gpsSettingsLauncher.launch(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                                }
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (vm.isGpsReady) Icons.Default.LocationOn else Icons.Default.LocationOff,
+                                    contentDescription = null,
+                                    tint = gpsFg,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = gpsLabel,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = gpsFg
+                                )
                             }
                         }
+                    }
+
+                    IconButton(
+                        onClick = onGoToHistory,
+                        enabled = !vm.isUploading && !vm.isLoggingOut
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (vm.isGpsReady) Icons.Default.LocationOn else Icons.Default.LocationOff,
-                                contentDescription = null,
-                                tint = gpsFg,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = gpsLabel,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = gpsFg
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.List,
+                            contentDescription = "Ver mis reportes",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { vm.logout(onLogout) },
+                        enabled = !vm.isUploading && !vm.isLoggingOut
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                            contentDescription = "Cerrar sesión",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
 
-                IconButton(
-                    onClick = onGoToHistory,
-                    enabled = !vm.isUploading && !vm.isLoggingOut
+                // 2. CÁMARA PROPORCIONADA (altura equilibrada, nunca invasiva)
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(cameraHeight),
+                    shape = RoundedCornerShape(18.dp),
+                    elevation = CardDefaults.cardElevation(2.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.List,
-                        contentDescription = "Ver mis reportes",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                IconButton(
-                    onClick = { vm.logout(onLogout) },
-                    enabled = !vm.isUploading && !vm.isLoggingOut
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                        contentDescription = "Cerrar sesión",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            // 2. CÁMARA ADAPTABLE (ocupa el espacio disponible; se contrae suave al abrir el teclado)
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .heightIn(min = if (isKeyboardOpen) 96.dp else 180.dp),
-                shape = RoundedCornerShape(18.dp),
-                elevation = CardDefaults.cardElevation(2.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
                     if (vm.cameraPermissionGranted && vm.canAddMorePhotos) {
                         CameraPreviewComponent(Modifier.fillMaxSize(), imageCapture)
                     } else if (vm.photoPaths.isNotEmpty()) {
@@ -436,65 +444,12 @@ fun CreateReportScreen(
                             )
                         }
                     }
-
-                    // Tira compacta de miniaturas superpuesta en la parte inferior de la cámara
-                    if (vm.photoPaths.isNotEmpty() && !isKeyboardOpen) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
-                                    )
-                                )
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                items(vm.photoPaths, key = { it }) { path ->
-                                    Box(modifier = Modifier.size(52.dp)) {
-                                        AsyncImage(
-                                            model = File(path),
-                                            contentDescription = "Foto adjunta del reporte",
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .border(1.5.dp, Color.White, RoundedCornerShape(8.dp)),
-                                            contentScale = ContentScale.Crop
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .padding(2.dp)
-                                                .size(18.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.Black.copy(alpha = 0.75f))
-                                                .clickable(enabled = !vm.isUploading) { vm.removePhoto(path) },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "Eliminar foto",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(12.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
-            }
 
-            // 3. CONTROLES DE CÁMARA (ocultos solo mientras el teclado está abierto para dar aire al texto)
-            if (!isKeyboardOpen) {
+                // 3. BOTONES DE CÁMARA
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     OutlinedButton(
                         modifier = Modifier
@@ -547,125 +502,168 @@ fun CreateReportScreen(
                         Text(label, color = Color.White, fontSize = 13.sp)
                     }
                 }
-            }
 
-            // 4. SELECTOR DE SEVERIDAD EN UNA SOLA LÍNEA COMPACTA
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Severidad",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f)
-                )
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    SeveridadReporte.entries.forEach { nivel ->
-                        val selected = vm.severidad == nivel
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(34.dp)
-                                .clickable(enabled = !vm.isUploading) { vm.onSeveridadSelected(nivel) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                            )
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = nivel.label,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
+                // 4. MINIATURAS FUERA DE LA CÁMARA (fila horizontal espaciada, máx. 3)
+                if (vm.photoPaths.isNotEmpty()) {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp)
+                    ) {
+                        items(vm.photoPaths, key = { it }) { path ->
+                            Box(modifier = Modifier.size(68.dp)) {
+                                AsyncImage(
+                                    model = File(path),
+                                    contentDescription = "Foto adjunta del reporte",
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                            RoundedCornerShape(12.dp)
+                                        ),
+                                    contentScale = ContentScale.Crop
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.72f))
+                                        .clickable(enabled = !vm.isUploading) { vm.removePhoto(path) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Eliminar foto",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            // 5. DESCRIPCIÓN CON MICRÓFONO INTEGRADO (sin fila extra desperdiciada)
-            OutlinedTextField(
-                value = vm.descripcion,
-                onValueChange = { vm.onDescripcionChange(it) },
-                placeholder = {
-                    Text(
-                        text = if (vm.isListening) "Escuchando..." else "Describe la barrera...",
-                        fontSize = 14.sp,
-                        color = if (vm.isListening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                // 5. DESCRIPCIÓN CON MICRÓFONO INTEGRADO
+                OutlinedTextField(
+                    value = vm.descripcion,
+                    onValueChange = { vm.onDescripcionChange(it) },
+                    placeholder = {
+                        Text(
+                            text = if (vm.isListening) "Escuchando..." else "Describe la barrera...",
+                            fontSize = 14.sp,
+                            color = if (vm.isListening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = {
+                                focusManager.clearFocus()
+                                vibrateShort(context)
+                                startVoiceInput()
+                            },
+                            enabled = vm.audioPermissionGranted && !vm.isUploading && !vm.isListening
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Mic,
+                                contentDescription = "Entrada de voz",
+                                modifier = Modifier.alpha(micAlpha),
+                                tint = if (vm.isListening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 3,
+                    enabled = !vm.isUploading,
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+                        cursorColor = MaterialTheme.colorScheme.primary,
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent
                     )
-                },
-                trailingIcon = {
-                    IconButton(
-                        onClick = {
-                            focusManager.clearFocus()
-                            vibrateShort(context)
-                            startVoiceInput()
-                        },
-                        enabled = vm.audioPermissionGranted && !vm.isUploading && !vm.isListening
+                )
+
+                // 6. BOTÓN PRINCIPAL DE ENVÍO
+                Button(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    enabled = vm.canSubmit,
+                    shape = RoundedCornerShape(24.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    onClick = {
+                        focusManager.clearFocus()
+                        vm.enviarReporte()
+                    }
+                ) {
+                    val submitLabel = when {
+                        vm.isUploading -> "Enviando..."
+                        !vm.locationPermissionGranted -> "Activa permiso GPS para enviar"
+                        !vm.gpsEnabled -> "Activa el GPS para enviar"
+                        !vm.hasGpsFix -> "Esperando señal GPS..."
+                        else -> "Enviar reporte"
+                    }
+                    Text(
+                        text = submitLabel,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+
+        // TOAST PERSONALIZADO MINIMALISTA (flotante en la parte superior)
+        AnimatedVisibility(
+            visible = vm.feedback != null,
+            enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { -it / 2 },
+            exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { -it / 2 },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+        ) {
+            vm.feedback?.let { feedback ->
+                val accentColor = if (feedback.isError) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    Color(0xFF2E7D32)
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 6.dp,
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Mic,
-                            contentDescription = "Entrada de voz",
-                            modifier = Modifier.alpha(micAlpha),
-                            tint = if (vm.isListening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            imageVector = if (feedback.isError) Icons.Default.ErrorOutline else Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = accentColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = feedback.message,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 1,
-                maxLines = 2,
-                enabled = !vm.isUploading,
-                shape = RoundedCornerShape(12.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = MaterialTheme.colorScheme.primary,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                    cursorColor = MaterialTheme.colorScheme.primary,
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent
-                )
-            )
-
-            // 6. BOTÓN PRINCIPAL DE ENVÍO
-            Button(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                enabled = vm.canSubmit,
-                shape = RoundedCornerShape(24.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                onClick = {
-                    focusManager.clearFocus()
-                    vm.enviarReporte()
                 }
-            ) {
-                val submitLabel = when {
-                    vm.isUploading -> "Enviando..."
-                    !vm.locationPermissionGranted -> "Activa permiso GPS para enviar"
-                    !vm.gpsEnabled -> "Activa el GPS para enviar"
-                    !vm.hasGpsFix -> "Esperando señal GPS..."
-                    else -> "Enviar reporte"
-                }
-                Text(
-                    text = submitLabel,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    color = Color.White
-                )
             }
         }
     }

@@ -109,7 +109,6 @@ object SupabaseRepository : ReportesRepository {
 
     override suspend fun saveReporte(
         descripcion: String,
-        severidad: String,
         latitude: Double?,
         longitude: Double?,
         evidencias: List<UploadedPhoto>
@@ -124,7 +123,6 @@ object SupabaseRepository : ReportesRepository {
             val nuevoReporte = NuevoReporte(
                 userId = userId,
                 descripcion = descripcion.trim(),
-                severidad = severidad,
                 estado = "Pendiente",
                 latitude = latitude,
                 longitude = longitude
@@ -162,7 +160,7 @@ object SupabaseRepository : ReportesRepository {
 
         return try {
             val columns = Columns.raw(
-                "id, created_at, updated_at, descripcion, severidad, estado, latitude, longitude, " +
+                "id, created_at, updated_at, descripcion, estado, latitude, longitude, " +
                     "reporte_evidencias(id, reporte_id, foto_url, storage_path, orden)"
             )
             val reportes = client.from(TABLE_REPORTES)

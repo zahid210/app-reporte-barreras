@@ -3,12 +3,6 @@ package com.example.reportebarreras.data
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-enum class SeveridadReporte(val label: String) {
-    BAJA("Baja"),
-    MEDIA("Media"),
-    ALTA("Alta")
-}
-
 @Serializable
 data class ReporteEvidencia(
     val id: Long = 0,
@@ -24,7 +18,6 @@ data class Reporte(
     @SerialName("created_at") val createdAt: String,
     @SerialName("updated_at") val updatedAt: String? = null,
     val descripcion: String,
-    val severidad: String = SeveridadReporte.MEDIA.label,
     val estado: String = "Pendiente",
     val latitude: Double? = null,
     val longitude: Double? = null,
@@ -45,7 +38,6 @@ data class Reporte(
 data class NuevoReporte(
     @SerialName("user_id") val userId: String,
     val descripcion: String,
-    val severidad: String = SeveridadReporte.MEDIA.label,
     val estado: String = "Pendiente",
     val latitude: Double? = null,
     val longitude: Double? = null

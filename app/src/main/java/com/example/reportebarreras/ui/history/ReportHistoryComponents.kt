@@ -157,18 +157,7 @@ fun ReporteCard(reporte: Reporte) {
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = "Severidad: ${reporte.severidad}",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = secondaryTextColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
                     text = reporte.descripcion.ifBlank { "Sin descripción..." },

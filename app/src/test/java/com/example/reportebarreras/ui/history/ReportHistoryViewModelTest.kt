@@ -22,7 +22,6 @@ class ReportHistoryViewModelTest {
         id = id,
         createdAt = "2026-12-03T15:30:00+00:00",
         descripcion = "Barrera $id",
-        severidad = "Alta",
         estado = "Pendiente",
         latitude = -12.065,
         longitude = -75.204,

@@ -9,7 +9,6 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.reportebarreras.data.ReportesRepository
-import com.example.reportebarreras.data.SeveridadReporte
 import com.example.reportebarreras.data.SupabaseRepository
 import com.example.reportebarreras.data.UploadedPhoto
 import kotlinx.coroutines.CoroutineDispatcher
@@ -32,16 +31,13 @@ class CreateReportViewModel(
 ) : ViewModel() {
 
     companion object {
-        const val MAX_PHOTOS = 5
+        const val MAX_PHOTOS = 3
     }
 
     var photoPaths by mutableStateOf<List<String>>(emptyList())
         private set
 
     var descripcion by mutableStateOf("")
-        private set
-
-    var severidad by mutableStateOf(SeveridadReporte.MEDIA)
         private set
 
     var isUploading by mutableStateOf(false)
@@ -89,10 +85,6 @@ class CreateReportViewModel(
             isGpsReady &&
             !isUploading &&
             !isLoggingOut
-
-    fun onSeveridadSelected(newSeveridad: SeveridadReporte) {
-        severidad = newSeveridad
-    }
 
     fun onDescripcionChange(newValue: String) {
         descripcion = newValue
@@ -161,7 +153,6 @@ class CreateReportViewModel(
         photoPaths.forEach { deleteTempFile(it) }
         photoPaths = emptyList()
         descripcion = ""
-        severidad = SeveridadReporte.MEDIA
     }
 
     private fun deleteTempFile(path: String?) {
@@ -208,7 +199,6 @@ class CreateReportViewModel(
 
                 val saveResult = repository.saveReporte(
                     descripcion = descripcion,
-                    severidad = severidad.label,
                     latitude = lat,
                     longitude = lng,
                     evidencias = uploadedEvidencias

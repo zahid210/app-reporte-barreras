@@ -44,7 +44,6 @@ class FakeReportesRepository : ReportesRepository {
 
     var saveCalls = 0
     var lastSavedEvidenciasCount = 0
-    var lastSavedSeveridad: String? = null
     var uploadCalls = 0
     var logoutCalls = 0
     var getReportesCalls = 0
@@ -67,13 +66,11 @@ class FakeReportesRepository : ReportesRepository {
 
     override suspend fun saveReporte(
         descripcion: String,
-        severidad: String,
         latitude: Double?,
         longitude: Double?,
         evidencias: List<UploadedPhoto>
     ): Result<Long> {
         saveCalls++
-        lastSavedSeveridad = severidad
         lastSavedEvidenciasCount = evidencias.size
         return saveReporteResult
     }
