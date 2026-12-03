@@ -3,6 +3,7 @@ package com.example.reportebarreras.ui.history
 import com.example.reportebarreras.FakeReportesRepository
 import com.example.reportebarreras.MainDispatcherRule
 import com.example.reportebarreras.data.Reporte
+import com.example.reportebarreras.data.ReporteEvidencia
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -21,15 +22,20 @@ class ReportHistoryViewModelTest {
         id = id,
         createdAt = "2026-12-03T15:30:00+00:00",
         descripcion = "Barrera $id",
-        fotoUrl = "https://example.com/$id.jpg",
+        severidad = "Alta",
         estado = "Pendiente",
-        mapsUrl = "https://www.google.com/maps?q=-12.0,-75.2"
+        latitude = -12.065,
+        longitude = -75.204,
+        evidencias = listOf(
+            ReporteEvidencia(id = 2L, reporteId = id, fotoUrl = "https://example.com/${id}_2.jpg", orden = 2),
+            ReporteEvidencia(id = 1L, reporteId = id, fotoUrl = "https://example.com/${id}_1.jpg", orden = 1)
+        )
     )
 
     @Test
     fun cargarReportes_paginatesCorrectlyAndStopsWhenPartialPageReturned() = runTest {
         val repo = FakeReportesRepository().apply {
-            getReportesHandler = { _, _, offset ->
+            getReportesHandler = { _, offset ->
                 when (offset) {
                     0 -> Result.success(listOf(sampleReporte(1), sampleReporte(2)))
                     2 -> Result.success(listOf(sampleReporte(3)))
@@ -39,7 +45,7 @@ class ReportHistoryViewModelTest {
         }
         val vm = ReportHistoryViewModel(repository = repo, pageSize = 2)
 
-        vm.cargarReportes("user@uncp.edu.pe", refresh = true)
+        vm.cargarReportes(refresh = true)
         advanceUntilIdle()
 
         assertEquals(2, vm.reportes.size)
@@ -47,13 +53,13 @@ class ReportHistoryViewModelTest {
         assertFalse(vm.isInitialLoading)
         assertFalse(vm.isLoadingMore)
 
-        vm.cargarReportes("user@uncp.edu.pe")
+        vm.cargarReportes()
         advanceUntilIdle()
 
         assertEquals(3, vm.reportes.size)
         assertFalse(vm.hasMore)
 
-        vm.cargarReportes("user@uncp.edu.pe")
+        vm.cargarReportes()
         advanceUntilIdle()
         assertEquals(2, repo.getReportesCalls)
     }
@@ -61,16 +67,24 @@ class ReportHistoryViewModelTest {
     @Test
     fun cargarReportes_onFailure_setsErrorMessage() = runTest {
         val repo = FakeReportesRepository().apply {
-            getReportesHandler = { _, _, _ -> Result.failure(RuntimeException("Timeout")) }
+            getReportesHandler = { _, _ -> Result.failure(RuntimeException("Timeout")) }
         }
         val vm = ReportHistoryViewModel(repository = repo, pageSize = 20)
 
-        vm.cargarReportes("user@uncp.edu.pe", refresh = true)
+        vm.cargarReportes(refresh = true)
         advanceUntilIdle()
 
         assertTrue(vm.reportes.isEmpty())
         assertNotNull(vm.errorMessage)
         assertFalse(vm.isInitialLoading)
+    }
+
+    @Test
+    fun reporteDerivedProperties_returnPrimaryPhotoAndMapsUrl() {
+        val reporte = sampleReporte(10L)
+        assertEquals("https://example.com/10_1.jpg", reporte.primaryPhotoUrl)
+        assertEquals("https://www.google.com/maps?q=-12.065,-75.204", reporte.mapsUrl)
+        assertTrue(isValidMapsUrl(reporte.mapsUrl))
     }
 
     @Test

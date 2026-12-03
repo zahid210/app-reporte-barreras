@@ -6,6 +6,7 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.storage.storage
 import java.util.UUID
@@ -15,6 +16,7 @@ object SupabaseRepository : ReportesRepository {
     private const val TAG = "SupabaseRepository"
     private const val BUCKET_REPORTES = "reportes"
     private const val TABLE_REPORTES = "reportes"
+    private const val TABLE_EVIDENCIAS = "reporte_evidencias"
 
     private val client get() = SupabaseClient.client
 
@@ -78,20 +80,26 @@ object SupabaseRepository : ReportesRepository {
         return client.auth.currentSessionOrNull()?.user?.email
     }
 
-    override suspend fun uploadImage(bytes: ByteArray): Result<String> {
+    override fun getCurrentUserId(): String? {
+        return client.auth.currentSessionOrNull()?.user?.id
+            ?: client.auth.currentUserOrNull()?.id
+    }
+
+    override suspend fun uploadImage(bytes: ByteArray): Result<UploadedPhoto> {
         if (bytes.isEmpty()) {
             return Result.failure(IllegalArgumentException("La imagen capturada está vacía"))
         }
         return try {
-            val fileName = "reporte_${UUID.randomUUID()}.jpg"
+            val userId = getCurrentUserId() ?: "anon"
+            val storagePath = "$userId/reporte_${UUID.randomUUID()}.jpg"
             val bucket = client.storage.from(BUCKET_REPORTES)
-            bucket.upload(path = fileName, data = bytes)
-            val publicUrl = bucket.publicUrl(fileName)
+            bucket.upload(path = storagePath, data = bytes)
+            val publicUrl = bucket.publicUrl(storagePath)
             if (publicUrl.isBlank()) {
                 Result.failure(IllegalStateException("No se obtuvo la URL pública de la imagen"))
             } else {
-                logDebug("Imagen subida correctamente")
-                Result.success(publicUrl)
+                logDebug("Imagen subida correctamente: $storagePath")
+                Result.success(UploadedPhoto(publicUrl = publicUrl, storagePath = storagePath))
             }
         } catch (e: Exception) {
             logError("Error al subir imagen a Storage", e)
@@ -100,44 +108,67 @@ object SupabaseRepository : ReportesRepository {
     }
 
     override suspend fun saveReporte(
-        userEmail: String,
         descripcion: String,
-        fotoUrl: String,
+        severidad: String,
         latitude: Double?,
         longitude: Double?,
-        mapsUrl: String?
-    ): Result<Unit> {
-        if (fotoUrl.isBlank()) {
-            return Result.failure(IllegalArgumentException("La URL de la foto es obligatoria"))
+        evidencias: List<UploadedPhoto>
+    ): Result<Long> {
+        val userId = getCurrentUserId()
+            ?: return Result.failure(IllegalStateException("Sesión no activa. Inicia sesión nuevamente."))
+        if (evidencias.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Debes adjuntar al menos una foto"))
         }
+
         return try {
             val nuevoReporte = NuevoReporte(
-                userEmail = userEmail,
+                userId = userId,
                 descripcion = descripcion.trim(),
-                fotoUrl = fotoUrl,
+                severidad = severidad,
+                estado = "Pendiente",
                 latitude = latitude,
-                longitude = longitude,
-                mapsUrl = mapsUrl
+                longitude = longitude
             )
-            client.postgrest[TABLE_REPORTES].insert(nuevoReporte)
-            logDebug("Reporte insertado correctamente")
-            Result.success(Unit)
+
+            val inserted = client.postgrest[TABLE_REPORTES]
+                .insert(nuevoReporte) {
+                    select(Columns.raw("id"))
+                }.decodeSingle<ReporteIdResponse>()
+
+            val rowsEvidencias = evidencias.mapIndexed { index, photo ->
+                NuevaEvidencia(
+                    reporteId = inserted.id,
+                    fotoUrl = photo.publicUrl,
+                    storagePath = photo.storagePath,
+                    orden = index + 1
+                )
+            }
+            client.postgrest[TABLE_EVIDENCIAS].insert(rowsEvidencias)
+
+            logDebug("Reporte #${inserted.id} guardado con ${rowsEvidencias.size} evidencia(s)")
+            Result.success(inserted.id)
         } catch (e: Exception) {
             logError("Error al guardar reporte", e)
             Result.failure(e)
         }
     }
 
-    override suspend fun getReportesByUser(
-        email: String,
+    override suspend fun getReportesByCurrentUser(
         limit: Int,
         offset: Int
     ): Result<List<Reporte>> {
+        val userId = getCurrentUserId()
+            ?: return Result.failure(IllegalStateException("Sesión no activa"))
+
         return try {
+            val columns = Columns.raw(
+                "id, created_at, updated_at, descripcion, severidad, estado, latitude, longitude, " +
+                    "reporte_evidencias(id, reporte_id, foto_url, storage_path, orden)"
+            )
             val reportes = client.from(TABLE_REPORTES)
-                .select {
+                .select(columns) {
                     filter {
-                        eq("user_email", email)
+                        eq("user_id", userId)
                     }
                     order("created_at", order = Order.DESCENDING)
                     range(offset.toLong(), (offset + limit - 1).toLong())

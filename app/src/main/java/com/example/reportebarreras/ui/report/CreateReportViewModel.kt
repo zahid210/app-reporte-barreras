@@ -9,7 +9,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.reportebarreras.data.ReportesRepository
+import com.example.reportebarreras.data.SeveridadReporte
 import com.example.reportebarreras.data.SupabaseRepository
+import com.example.reportebarreras.data.UploadedPhoto
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -29,10 +31,17 @@ class CreateReportViewModel(
     private val imageCompressor: (String) -> ByteArray = ::compressImageForUpload
 ) : ViewModel() {
 
-    var photoPath by mutableStateOf<String?>(null)
+    companion object {
+        const val MAX_PHOTOS = 5
+    }
+
+    var photoPaths by mutableStateOf<List<String>>(emptyList())
         private set
 
     var descripcion by mutableStateOf("")
+        private set
+
+    var severidad by mutableStateOf(SeveridadReporte.MEDIA)
         private set
 
     var isUploading by mutableStateOf(false)
@@ -62,6 +71,13 @@ class CreateReportViewModel(
     var feedback by mutableStateOf<UiFeedback?>(null)
         private set
 
+    val canAddMorePhotos: Boolean
+        get() = photoPaths.size < MAX_PHOTOS
+
+    fun onSeveridadSelected(newSeveridad: SeveridadReporte) {
+        severidad = newSeveridad
+    }
+
     fun onDescripcionChange(newValue: String) {
         descripcion = newValue
     }
@@ -72,8 +88,22 @@ class CreateReportViewModel(
     }
 
     fun onPhotoCaptured(path: String) {
-        deleteTempFile(photoPath)
-        photoPath = path
+        if (photoPaths.size >= MAX_PHOTOS) {
+            deleteTempFile(path)
+            showFeedback("Máximo $MAX_PHOTOS fotos por reporte.", isError = true)
+            return
+        }
+        photoPaths = photoPaths + path
+    }
+
+    fun removePhoto(path: String) {
+        deleteTempFile(path)
+        photoPaths = photoPaths.filterNot { it == path }
+    }
+
+    fun resetPhotos() {
+        photoPaths.forEach { deleteTempFile(it) }
+        photoPaths = emptyList()
     }
 
     fun onLocationUpdate(location: Location?) {
@@ -103,15 +133,11 @@ class CreateReportViewModel(
         feedback = null
     }
 
-    fun resetPhoto() {
-        deleteTempFile(photoPath)
-        photoPath = null
-    }
-
     private fun clearForm() {
-        deleteTempFile(photoPath)
-        photoPath = null
+        photoPaths.forEach { deleteTempFile(it) }
+        photoPaths = emptyList()
         descripcion = ""
+        severidad = SeveridadReporte.MEDIA
     }
 
     private fun deleteTempFile(path: String?) {
@@ -122,34 +148,36 @@ class CreateReportViewModel(
         }
     }
 
-    fun enviarReporte(userEmail: String, onSuccess: () -> Unit = {}) {
-        val currentPath = photoPath ?: return
-        if (isUploading || descripcion.isBlank()) return
+    fun enviarReporte(onSuccess: () -> Unit = {}) {
+        val currentPhotos = photoPaths
+        if (isUploading || currentPhotos.isEmpty() || descripcion.isBlank()) return
 
         viewModelScope.launch {
             isUploading = true
             try {
-                val imageBytes = withContext(ioDispatcher) {
-                    imageCompressor(currentPath)
-                }
+                val uploadedEvidencias = mutableListOf<UploadedPhoto>()
 
-                val uploadResult = repository.uploadImage(imageBytes)
-                val fotoUrl = uploadResult.getOrElse {
-                    showFeedback("No se pudo subir la foto. Verifica tu conexión e intenta de nuevo.", isError = true)
-                    return@launch
-                }
-
-                val mapsUrl = currentLocation?.let {
-                    "https://www.google.com/maps?q=${it.latitude},${it.longitude}"
+                for (path in currentPhotos) {
+                    val imageBytes = withContext(ioDispatcher) {
+                        imageCompressor(path)
+                    }
+                    val uploadResult = repository.uploadImage(imageBytes)
+                    val uploaded = uploadResult.getOrElse {
+                        showFeedback(
+                            "No se pudo subir la foto (${uploadedEvidencias.size + 1}/${currentPhotos.size}). Verifica tu conexión.",
+                            isError = true
+                        )
+                        return@launch
+                    }
+                    uploadedEvidencias += uploaded
                 }
 
                 val saveResult = repository.saveReporte(
-                    userEmail = userEmail,
                     descripcion = descripcion,
-                    fotoUrl = fotoUrl,
+                    severidad = severidad.label,
                     latitude = currentLocation?.latitude,
                     longitude = currentLocation?.longitude,
-                    mapsUrl = mapsUrl
+                    evidencias = uploadedEvidencias
                 )
 
                 saveResult
@@ -185,7 +213,7 @@ class CreateReportViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        deleteTempFile(photoPath)
+        photoPaths.forEach { deleteTempFile(it) }
     }
 }
 

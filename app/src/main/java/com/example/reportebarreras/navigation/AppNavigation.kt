@@ -85,22 +85,13 @@ fun AppNavigation(navController: NavHostController) {
                             }
                         },
                         onGoToHistory = {
-                            navController.navigate(ReportHistoryRoute.createRoute(email))
+                            navController.navigate(ReportHistoryRoute.ROUTE)
                         }
                     )
                 }
 
-                composable(
-                    route = ReportHistoryRoute.ROUTE,
-                    arguments = listOf(navArgument("email") { type = NavType.StringType })
-                ) { backStackEntry ->
-                    val rawEmail = backStackEntry.arguments?.getString("email").orEmpty()
-                    val email = Uri.decode(rawEmail).ifBlank {
-                        SupabaseRepository.getCurrentUserEmail().orEmpty()
-                    }
-
+                composable(ReportHistoryRoute.ROUTE) {
                     ReportHistoryScreen(
-                        userEmail = email,
                         onBack = {
                             navController.popBackStack()
                         }

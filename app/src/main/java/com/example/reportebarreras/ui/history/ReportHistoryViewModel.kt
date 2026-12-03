@@ -31,18 +31,16 @@ class ReportHistoryViewModel(
         private set
 
     private var currentPage = 0
-    private var loadedEmail: String? = null
 
-    fun cargarReportes(userEmail: String, refresh: Boolean = false) {
+    fun cargarReportes(refresh: Boolean = false) {
         if (isInitialLoading || isLoadingMore) return
-        if (!refresh && loadedEmail == userEmail && !hasMore) return
+        if (!refresh && !hasMore) return
 
-        val isFirstPage = refresh || loadedEmail != userEmail || reportes.isEmpty()
-        if (refresh || loadedEmail != userEmail) {
+        val isFirstPage = refresh || reportes.isEmpty()
+        if (refresh) {
             currentPage = 0
             reportes = emptyList()
             hasMore = true
-            loadedEmail = userEmail
         }
 
         viewModelScope.launch {
@@ -53,8 +51,7 @@ class ReportHistoryViewModel(
             }
             errorMessage = null
 
-            repository.getReportesByUser(
-                email = userEmail,
+            repository.getReportesByCurrentUser(
                 limit = pageSize,
                 offset = currentPage * pageSize
             ).onSuccess { results ->

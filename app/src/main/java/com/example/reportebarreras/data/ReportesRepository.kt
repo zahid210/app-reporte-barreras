@@ -6,17 +6,16 @@ interface ReportesRepository {
     suspend fun login(email: String, password: String): Result<String>
     suspend fun signUp(email: String, password: String): Result<Unit>
     fun getCurrentUserEmail(): String?
-    suspend fun uploadImage(bytes: ByteArray): Result<String>
+    fun getCurrentUserId(): String?
+    suspend fun uploadImage(bytes: ByteArray): Result<UploadedPhoto>
     suspend fun saveReporte(
-        userEmail: String,
         descripcion: String,
-        fotoUrl: String,
+        severidad: String,
         latitude: Double?,
         longitude: Double?,
-        mapsUrl: String?
-    ): Result<Unit>
-    suspend fun getReportesByUser(
-        email: String,
+        evidencias: List<UploadedPhoto>
+    ): Result<Long>
+    suspend fun getReportesByCurrentUser(
         limit: Int = 20,
         offset: Int = 0
     ): Result<List<Reporte>>

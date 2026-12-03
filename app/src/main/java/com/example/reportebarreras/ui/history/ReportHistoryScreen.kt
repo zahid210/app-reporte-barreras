@@ -1,6 +1,5 @@
 package com.example.reportebarreras.ui.history
 
-import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,21 +20,19 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 object ReportHistoryRoute {
-    const val ROUTE = "history/{email}"
-    fun createRoute(email: String) = "history/${Uri.encode(email)}"
+    const val ROUTE = "history"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReportHistoryScreen(
-    userEmail: String,
     onBack: () -> Unit,
     vm: ReportHistoryViewModel = viewModel()
 ) {
     val listState = rememberLazyListState()
 
-    LaunchedEffect(userEmail) {
-        vm.cargarReportes(userEmail, refresh = true)
+    LaunchedEffect(Unit) {
+        vm.cargarReportes(refresh = true)
     }
 
     val shouldLoadMore = remember {
@@ -52,7 +49,7 @@ fun ReportHistoryScreen(
 
     LaunchedEffect(shouldLoadMore.value) {
         if (shouldLoadMore.value) {
-            vm.cargarReportes(userEmail)
+            vm.cargarReportes()
         }
     }
 
@@ -110,7 +107,7 @@ fun ReportHistoryScreen(
                             text = vm.errorMessage ?: "Error al cargar reportes.",
                             color = MaterialTheme.colorScheme.error
                         )
-                        Button(onClick = { vm.cargarReportes(userEmail, refresh = true) }) {
+                        Button(onClick = { vm.cargarReportes(refresh = true) }) {
                             Text("Reintentar")
                         }
                     }
@@ -170,7 +167,7 @@ fun ReportHistoryScreen(
                                         text = vm.errorMessage ?: "",
                                         color = MaterialTheme.colorScheme.error
                                     )
-                                    TextButton(onClick = { vm.cargarReportes(userEmail) }) {
+                                    TextButton(onClick = { vm.cargarReportes() }) {
                                         Text("Reintentar carga")
                                     }
                                 }

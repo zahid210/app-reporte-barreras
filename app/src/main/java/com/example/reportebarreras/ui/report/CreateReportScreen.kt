@@ -25,10 +25,14 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,12 +40,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -57,6 +63,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.reportebarreras.BuildConfig
+import com.example.reportebarreras.data.SeveridadReporte
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
@@ -69,6 +76,7 @@ object CreateReportRoute {
     fun createRoute(email: String) = "report/${Uri.encode(email)}"
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateReportScreen(
     userEmail: String,
@@ -386,21 +394,21 @@ fun CreateReportScreen(
                     }
                 }
 
+                // CÁMARA CARD (siempre lista para capturar hasta 5 fotos)
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(300.dp),
+                        .height(260.dp),
                     shape = RoundedCornerShape(22.dp),
                     elevation = CardDefaults.cardElevation(2.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    val currentPhotoPath = vm.photoPath
-                    if (currentPhotoPath == null && vm.cameraPermissionGranted) {
+                    if (vm.cameraPermissionGranted && vm.canAddMorePhotos) {
                         CameraPreviewComponent(Modifier.fillMaxSize(), imageCapture)
-                    } else if (currentPhotoPath != null) {
+                    } else if (vm.photoPaths.isNotEmpty()) {
                         AsyncImage(
-                            model = File(currentPhotoPath),
-                            contentDescription = "Foto capturada de la barrera",
+                            model = File(vm.photoPaths.last()),
+                            contentDescription = "Última foto capturada de la barrera",
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
                         )
@@ -414,6 +422,7 @@ fun CreateReportScreen(
                     }
                 }
 
+                // BOTONES CÁMARA
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -422,18 +431,18 @@ fun CreateReportScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp),
-                        enabled = vm.photoPath != null && !vm.isUploading,
-                        onClick = { vm.resetPhoto() },
+                        enabled = vm.photoPaths.isNotEmpty() && !vm.isUploading,
+                        onClick = { vm.resetPhotos() },
                         shape = RoundedCornerShape(25),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-                    ) { Text("Repetir") }
+                    ) { Text("Limpiar (${vm.photoPaths.size})") }
 
                     Button(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp),
-                        enabled = vm.photoPath == null && vm.cameraPermissionGranted && !vm.isUploading,
+                        enabled = vm.cameraPermissionGranted && vm.canAddMorePhotos && !vm.isUploading,
                         shape = RoundedCornerShape(25),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         onClick = {
@@ -453,9 +462,77 @@ fun CreateReportScreen(
                                 }
                             )
                         }
-                    ) { Text("Tomar foto", color = Color.White) }
+                    ) {
+                        val label = if (vm.photoPaths.isEmpty()) {
+                            "Tomar foto"
+                        } else {
+                            "Agregar (${vm.photoPaths.size}/${CreateReportViewModel.MAX_PHOTOS})"
+                        }
+                        Text(label, color = Color.White)
+                    }
                 }
 
+                // MINIATURAS DE FOTOS CAPTURADAS
+                if (vm.photoPaths.isNotEmpty()) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(vm.photoPaths, key = { it }) { path ->
+                            Box(modifier = Modifier.size(76.dp)) {
+                                AsyncImage(
+                                    model = File(path),
+                                    contentDescription = "Foto adjunta del reporte",
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(12.dp)),
+                                    contentScale = ContentScale.Crop
+                                )
+                                IconButton(
+                                    onClick = { vm.removePhoto(path) },
+                                    enabled = !vm.isUploading,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(24.dp)
+                                        .background(Color.Black.copy(alpha = 0.65f), CircleShape)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Eliminar foto",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // SELECTOR DE SEVERIDAD
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Nivel de severidad",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SeveridadReporte.entries.forEach { nivel ->
+                            FilterChip(
+                                selected = vm.severidad == nivel,
+                                onClick = { vm.onSeveridadSelected(nivel) },
+                                enabled = !vm.isUploading,
+                                label = { Text(nivel.label) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                // DESCRIPCIÓN
                 OutlinedTextField(
                     value = vm.descripcion,
                     onValueChange = { vm.onDescripcionChange(it) },
@@ -475,6 +552,7 @@ fun CreateReportScreen(
                     )
                 )
 
+                // MICRÓFONO
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = {
@@ -507,10 +585,10 @@ fun CreateReportScreen(
                     .fillMaxWidth(0.65f)
                     .height(48.dp)
                     .align(Alignment.CenterHorizontally),
-                enabled = vm.photoPath != null && vm.descripcion.isNotBlank() && !vm.isUploading && !vm.isLoggingOut,
+                enabled = vm.photoPaths.isNotEmpty() && vm.descripcion.isNotBlank() && !vm.isUploading && !vm.isLoggingOut,
                 shape = RoundedCornerShape(25),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                onClick = { vm.enviarReporte(userEmail) }
+                onClick = { vm.enviarReporte() }
             ) {
                 Text(
                     if (vm.isUploading) "Enviando..." else "Enviar reporte",

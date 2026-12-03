@@ -2,6 +2,7 @@ package com.example.reportebarreras
 
 import com.example.reportebarreras.data.Reporte
 import com.example.reportebarreras.data.ReportesRepository
+import com.example.reportebarreras.data.UploadedPhoto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -25,17 +26,25 @@ class MainDispatcherRule(
 }
 
 class FakeReportesRepository : ReportesRepository {
-    var sessionEmail: String? = null
+    var sessionEmail: String? = "user@uncp.edu.pe"
+    var sessionUserId: String? = "00000000-0000-0000-0000-000000000001"
     var loginResult: Result<String> = Result.success("user@uncp.edu.pe")
     var signUpResult: Result<Unit> = Result.success(Unit)
     var logoutResult: Result<Unit> = Result.success(Unit)
-    var uploadImageResult: Result<String> = Result.success("https://example.supabase.co/storage/v1/object/public/reportes/test.jpg")
-    var saveReporteResult: Result<Unit> = Result.success(Unit)
-    var getReportesHandler: (email: String, limit: Int, offset: Int) -> Result<List<Reporte>> = { _, _, _ ->
+    var uploadImageResult: Result<UploadedPhoto> = Result.success(
+        UploadedPhoto(
+            publicUrl = "https://example.supabase.co/storage/v1/object/public/reportes/test.jpg",
+            storagePath = "user-1/test.jpg"
+        )
+    )
+    var saveReporteResult: Result<Long> = Result.success(42L)
+    var getReportesHandler: (limit: Int, offset: Int) -> Result<List<Reporte>> = { _, _ ->
         Result.success(emptyList())
     }
 
     var saveCalls = 0
+    var lastSavedEvidenciasCount = 0
+    var lastSavedSeveridad: String? = null
     var uploadCalls = 0
     var logoutCalls = 0
     var getReportesCalls = 0
@@ -49,30 +58,31 @@ class FakeReportesRepository : ReportesRepository {
     override suspend fun login(email: String, password: String): Result<String> = loginResult
     override suspend fun signUp(email: String, password: String): Result<Unit> = signUpResult
     override fun getCurrentUserEmail(): String? = sessionEmail
+    override fun getCurrentUserId(): String? = sessionUserId
 
-    override suspend fun uploadImage(bytes: ByteArray): Result<String> {
+    override suspend fun uploadImage(bytes: ByteArray): Result<UploadedPhoto> {
         uploadCalls++
         return uploadImageResult
     }
 
     override suspend fun saveReporte(
-        userEmail: String,
         descripcion: String,
-        fotoUrl: String,
+        severidad: String,
         latitude: Double?,
         longitude: Double?,
-        mapsUrl: String?
-    ): Result<Unit> {
+        evidencias: List<UploadedPhoto>
+    ): Result<Long> {
         saveCalls++
+        lastSavedSeveridad = severidad
+        lastSavedEvidenciasCount = evidencias.size
         return saveReporteResult
     }
 
-    override suspend fun getReportesByUser(
-        email: String,
+    override suspend fun getReportesByCurrentUser(
         limit: Int,
         offset: Int
     ): Result<List<Reporte>> {
         getReportesCalls++
-        return getReportesHandler(email, limit, offset)
+        return getReportesHandler(limit, offset)
     }
 }

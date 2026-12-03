@@ -81,7 +81,9 @@ fun ReporteCard(reporte: Reporte) {
 
     val primaryTextColor = if (darkTheme) Color(0xFFF0F0F0) else Color(0xFF1C1B1F)
     val secondaryTextColor = if (darkTheme) Color(0xFFBDBDBD) else Color(0xFF49454F)
-    val canOpenMap = isValidMapsUrl(reporte.mapsUrl)
+    val mapsUrl = reporte.mapsUrl
+    val canOpenMap = isValidMapsUrl(mapsUrl)
+    val extraPhotosCount = (reporte.evidencias.size - 1).coerceAtLeast(0)
 
     Card(
         modifier = Modifier
@@ -97,15 +99,34 @@ fun ReporteCard(reporte: Reporte) {
                 .fillMaxWidth(),
             verticalAlignment = Alignment.Top
         ) {
-            AsyncImage(
-                model = reporte.fotoUrl,
-                contentDescription = "Foto del reporte",
-                modifier = Modifier
-                    .size(100.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentScale = ContentScale.Crop
-            )
+            Box(modifier = Modifier.size(100.dp)) {
+                AsyncImage(
+                    model = reporte.primaryPhotoUrl,
+                    contentDescription = "Foto principal del reporte",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentScale = ContentScale.Crop
+                )
+                if (extraPhotosCount > 0) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(4.dp)
+                    ) {
+                        Text(
+                            text = "+$extraPhotosCount",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.width(12.dp))
 
@@ -139,7 +160,18 @@ fun ReporteCard(reporte: Reporte) {
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
-                    text = reporte.descripcion ?: "Sin descripción...",
+                    text = "Severidad: ${reporte.severidad}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = secondaryTextColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = reporte.descripcion.ifBlank { "Sin descripción..." },
                     fontSize = 13.sp,
                     color = primaryTextColor,
                     maxLines = 2,
@@ -148,10 +180,10 @@ fun ReporteCard(reporte: Reporte) {
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                if (canOpenMap) {
+                if (canOpenMap && mapsUrl != null) {
                     Button(
                         onClick = {
-                            val uri = reporte.mapsUrl!!.trim().toUri()
+                            val uri = mapsUrl.trim().toUri()
                             val intent = Intent(Intent.ACTION_VIEW, uri)
                             try {
                                 context.startActivity(intent)
