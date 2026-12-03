@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -99,7 +100,9 @@ fun ReportHistoryScreen(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
-        Box(
+        PullToRefreshBox(
+            isRefreshing = vm.isRefreshing,
+            onRefresh = { vm.refrescarReportes() },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
@@ -135,7 +138,7 @@ fun ReportHistoryScreen(
                             color = MaterialTheme.colorScheme.error
                         )
                         OutlinedButton(
-                            onClick = { vm.cargarReportes(refresh = true) },
+                            onClick = { vm.cargarReportes(refresh = true, forceNetwork = true) },
                             shape = MaterialTheme.shapes.large
                         ) {
                             Text("Reintentar")

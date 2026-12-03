@@ -77,7 +77,8 @@ class FakeReportesRepository : ReportesRepository {
 
     override suspend fun getReportesByCurrentUser(
         limit: Int,
-        offset: Int
+        offset: Int,
+        forceRefresh: Boolean
     ): Result<List<Reporte>> {
         getReportesCalls++
         return getReportesHandler(limit, offset)

@@ -21,6 +21,9 @@ class ReportHistoryViewModel(
     var isInitialLoading by mutableStateOf(false)
         private set
 
+    var isRefreshing by mutableStateOf(false)
+        private set
+
     var hasLoadedOnce by mutableStateOf(false)
         private set
 
@@ -35,39 +38,53 @@ class ReportHistoryViewModel(
 
     private var currentPage = 0
 
-    fun cargarReportes(refresh: Boolean = false) {
-        if (isInitialLoading || isLoadingMore) return
+    fun cargarReportes(refresh: Boolean = false, forceNetwork: Boolean = false) {
+        if (isInitialLoading || isLoadingMore || isRefreshing) return
         if (!refresh && !hasMore) return
 
+        val isPullRefresh = refresh && forceNetwork && reportes.isNotEmpty()
         val isFirstPage = refresh || reportes.isEmpty()
-        if (refresh) {
+
+        if (refresh && !isPullRefresh) {
             currentPage = 0
             reportes = emptyList()
             hasMore = true
         }
 
         viewModelScope.launch {
-            if (isFirstPage) {
-                isInitialLoading = true
-            } else {
-                isLoadingMore = true
+            when {
+                isPullRefresh -> isRefreshing = true
+                isFirstPage -> isInitialLoading = true
+                else -> isLoadingMore = true
             }
             errorMessage = null
 
+            val targetOffset = if (isPullRefresh) 0 else currentPage * pageSize
             repository.getReportesByCurrentUser(
                 limit = pageSize,
-                offset = currentPage * pageSize
+                offset = targetOffset,
+                forceRefresh = forceNetwork
             ).onSuccess { results ->
-                if (results.size < pageSize) hasMore = false
-                reportes = reportes + results
-                currentPage++
+                hasMore = results.size >= pageSize
+                if (isPullRefresh) {
+                    reportes = results
+                    currentPage = 1
+                } else {
+                    reportes = reportes + results
+                    currentPage++
+                }
             }.onFailure {
                 errorMessage = "No se pudieron cargar los reportes."
             }
 
             isInitialLoading = false
+            isRefreshing = false
             isLoadingMore = false
             hasLoadedOnce = true
         }
+    }
+
+    fun refrescarReportes() {
+        cargarReportes(refresh = true, forceNetwork = true)
     }
 }

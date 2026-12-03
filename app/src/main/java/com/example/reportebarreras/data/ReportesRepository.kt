@@ -16,6 +16,7 @@ interface ReportesRepository {
     ): Result<Long>
     suspend fun getReportesByCurrentUser(
         limit: Int = 20,
-        offset: Int = 0
+        offset: Int = 0,
+        forceRefresh: Boolean = false
     ): Result<List<Reporte>>
 }

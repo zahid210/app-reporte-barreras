@@ -159,7 +159,7 @@ class CreateReportViewModel(
     fun checkStatusUpdates(countChanges: (userId: String, reportes: List<Reporte>) -> Int) {
         val userId = repository.getCurrentUserId() ?: return
         viewModelScope.launch {
-            repository.getReportesByCurrentUser(limit = 50, offset = 0)
+            repository.getReportesByCurrentUser(limit = 50, offset = 0, forceRefresh = true)
                 .onSuccess { list ->
                     statusUpdatesCount = countChanges(userId, list)
                 }

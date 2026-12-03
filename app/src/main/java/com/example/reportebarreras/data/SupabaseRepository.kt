@@ -17,8 +17,25 @@ object SupabaseRepository : ReportesRepository {
     private const val BUCKET_REPORTES = "reportes"
     private const val TABLE_REPORTES = "reportes"
     private const val TABLE_EVIDENCIAS = "reporte_evidencias"
+    private const val CACHE_TTL_MS = 45_000L
 
     private val client get() = SupabaseClient.client
+
+    @Volatile
+    private var cachedUserId: String? = null
+    @Volatile
+    private var cachedFirstPage: List<Reporte>? = null
+    @Volatile
+    private var cachedLimit: Int = 0
+    @Volatile
+    private var cachedAtMs: Long = 0L
+
+    private fun invalidateCache() {
+        cachedUserId = null
+        cachedFirstPage = null
+        cachedLimit = 0
+        cachedAtMs = 0L
+    }
 
     private fun logDebug(message: String) {
         if (BuildConfig.DEBUG) Log.d(TAG, message)
@@ -40,6 +57,7 @@ object SupabaseRepository : ReportesRepository {
 
     override suspend fun logout(): Result<Unit> {
         return try {
+            invalidateCache()
             client.auth.signOut()
             Result.success(Unit)
         } catch (e: Exception) {
@@ -142,8 +160,9 @@ object SupabaseRepository : ReportesRepository {
                 )
             }
             client.postgrest[TABLE_EVIDENCIAS].insert(rowsEvidencias)
+            invalidateCache()
 
-            logDebug("Reporte #${inserted.id} guardado con ${rowsEvidencias.size} evidencia(s)")
+            logDebug("Reporte guardado con ${rowsEvidencias.size} evidencia(s)")
             Result.success(inserted.id)
         } catch (e: Exception) {
             logError("Error al guardar reporte", e)
@@ -153,10 +172,22 @@ object SupabaseRepository : ReportesRepository {
 
     override suspend fun getReportesByCurrentUser(
         limit: Int,
-        offset: Int
+        offset: Int,
+        forceRefresh: Boolean
     ): Result<List<Reporte>> {
         val userId = getCurrentUserId()
             ?: return Result.failure(IllegalStateException("Sesión no activa"))
+
+        val now = System.currentTimeMillis()
+        if (!forceRefresh &&
+            offset == 0 &&
+            cachedUserId == userId &&
+            cachedLimit == limit &&
+            cachedFirstPage != null &&
+            (now - cachedAtMs) < CACHE_TTL_MS
+        ) {
+            return Result.success(cachedFirstPage!!)
+        }
 
         return try {
             val columns = Columns.raw(
@@ -171,6 +202,14 @@ object SupabaseRepository : ReportesRepository {
                     order("created_at", order = Order.DESCENDING)
                     range(offset.toLong(), (offset + limit - 1).toLong())
                 }.decodeList<Reporte>()
+
+            if (offset == 0) {
+                cachedUserId = userId
+                cachedFirstPage = reportes
+                cachedLimit = limit
+                cachedAtMs = System.currentTimeMillis()
+            }
+
             Result.success(reportes)
         } catch (e: Exception) {
             logError("Error al obtener reportes", e)

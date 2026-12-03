@@ -10,7 +10,10 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.navigation.compose.rememberNavController
 import com.example.reportebarreras.navigation.AppNavigation
 import android.view.animation.AlphaAnimation
+import androidx.lifecycle.lifecycleScope
 import com.example.reportebarreras.ui.theme.ReporteBarrerasTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,6 +59,18 @@ class MainActivity : ComponentActivity() {
             ReporteBarrerasTheme {
                 val navController = rememberNavController()
                 AppNavigation(navController)
+            }
+        }
+
+        // Limpieza ligera en segundo plano de fotos temporales huérfanas (> 24h)
+        lifecycleScope.launch(Dispatchers.IO) {
+            val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+            cacheDir.listFiles { file ->
+                file.isFile && file.name.startsWith("photo_") && file.name.endsWith(".jpg")
+            }?.forEach { file ->
+                if (file.lastModified() < cutoff) {
+                    runCatching { file.delete() }
+                }
             }
         }
     }
