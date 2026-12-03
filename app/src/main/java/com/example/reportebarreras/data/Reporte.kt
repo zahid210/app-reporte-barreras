@@ -55,8 +55,8 @@ data class NuevoReporte(
 data class NuevaEvidencia(
     @SerialName("reporte_id") val reporteId: Long,
     @SerialName("foto_url") val fotoUrl: String,
-    @SerialName("storage_path") val storagePath: String? = null,
-    val orden: Int = 1
+    @SerialName("storage_path") val storagePath: String?,
+    val orden: Int
 )
 
 @Serializable

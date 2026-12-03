@@ -26,21 +26,22 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.LocationOff
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -48,12 +49,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -76,7 +80,6 @@ object CreateReportRoute {
     fun createRoute(email: String) = "report/${Uri.encode(email)}"
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateReportScreen(
     userEmail: String,
@@ -95,6 +98,7 @@ fun CreateReportScreen(
     }
 
     var activeRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
+    val isKeyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     DisposableEffect(Unit) {
         onDispose {
@@ -130,7 +134,7 @@ fun CreateReportScreen(
         animationSpec = infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse),
         label = "mic_alpha_anim"
     )
-    val alpha = if (isAnimationEnabled) animatedAlpha else 1f
+    val micAlpha = if (vm.isListening && isAnimationEnabled) animatedAlpha else 1f
 
     val gpsSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
@@ -217,6 +221,11 @@ fun CreateReportScreen(
                 .setMinUpdateDistanceMeters(5f)
                 .build()
             try {
+                fusedLocationClient.lastLocation.addOnSuccessListener { lastLoc ->
+                    if (lastLoc != null && !vm.hasGpsFix) {
+                        vm.onLocationUpdate(lastLoc)
+                    }
+                }
                 fusedLocationClient.requestLocationUpdates(request, locationCallback, context.mainLooper)
             } catch (e: SecurityException) {
                 if (BuildConfig.DEBUG) Log.e("CreateReportScreen", "Sin permiso de ubicación", e)
@@ -301,108 +310,114 @@ fun CreateReportScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .imePadding()
-                .padding(horizontal = 24.dp)
-                .padding(top = 12.dp, bottom = 12.dp)
+                .padding(horizontal = 20.dp, vertical = 10.dp)
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() }
-                ) { focusManager.clearFocus() }
+                ) { focusManager.clearFocus() },
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            // 1. HEADER COMPACTO (Saludo + GPS badge + Historial + Salir)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "Hola,",
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-                        )
-                        Text(
-                            text = userEmail.substringBefore("@"),
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
-
-                    IconButton(
-                        onClick = onGoToHistory,
-                        enabled = !vm.isUploading && !vm.isLoggingOut
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.List,
-                            contentDescription = "Ver mis reportes",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { vm.logout(onLogout) },
-                        enabled = !vm.isUploading && !vm.isLoggingOut
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                            contentDescription = "Cerrar sesión",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                val gpsText = when {
-                    !vm.locationPermissionGranted -> "GPS sin permiso"
-                    !vm.gpsEnabled -> "GPS apagado (toca para activar)"
-                    vm.currentLocation != null -> "GPS activo"
-                    else -> "Buscando GPS…"
-                }
-
-                if (!vm.gpsEnabled && vm.locationPermissionGranted) {
-                    AssistChip(
-                        onClick = {
-                            gpsSettingsLauncher.launch(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-                        },
-                        shape = RoundedCornerShape(25),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                        label = { Text(text = gpsText, fontSize = 12.sp, color = Color.White) },
-                        colors = AssistChipDefaults.assistChipColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            labelColor = Color.White
-                        )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Hola, ${userEmail.substringBefore("@")}",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                } else {
+
+                    Spacer(modifier = Modifier.height(3.dp))
+
+                    val gpsLabel = when {
+                        !vm.locationPermissionGranted -> "GPS sin permiso · Toca aquí"
+                        !vm.gpsEnabled -> "GPS apagado · Activar"
+                        vm.hasGpsFix -> "GPS activo"
+                        else -> "Buscando señal GPS…"
+                    }
+                    val gpsBg = if (vm.isGpsReady) {
+                        Color(0xFF2E7D32).copy(alpha = 0.14f)
+                    } else {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                    }
+                    val gpsFg = if (vm.isGpsReady) {
+                        Color(0xFF2E7D32)
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    }
+
                     Surface(
-                        shape = RoundedCornerShape(25),
-                        color = MaterialTheme.colorScheme.primary,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                        shape = RoundedCornerShape(50),
+                        color = gpsBg,
+                        modifier = Modifier.clickable(enabled = !vm.isGpsReady) {
+                            if (!vm.locationPermissionGranted) {
+                                permissionsLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION))
+                            } else if (!vm.gpsEnabled) {
+                                gpsSettingsLauncher.launch(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                            }
+                        }
                     ) {
-                        Text(
-                            text = gpsText,
-                            fontSize = 12.sp,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (vm.isGpsReady) Icons.Default.LocationOn else Icons.Default.LocationOff,
+                                contentDescription = null,
+                                tint = gpsFg,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = gpsLabel,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = gpsFg
+                            )
+                        }
                     }
                 }
 
-                // CÁMARA CARD (siempre lista para capturar hasta 5 fotos)
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(260.dp),
-                    shape = RoundedCornerShape(22.dp),
-                    elevation = CardDefaults.cardElevation(2.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                IconButton(
+                    onClick = onGoToHistory,
+                    enabled = !vm.isUploading && !vm.isLoggingOut
                 ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.List,
+                        contentDescription = "Ver mis reportes",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                IconButton(
+                    onClick = { vm.logout(onLogout) },
+                    enabled = !vm.isUploading && !vm.isLoggingOut
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                        contentDescription = "Cerrar sesión",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            // 2. CÁMARA ADAPTABLE (ocupa el espacio disponible; se contrae suave al abrir el teclado)
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .heightIn(min = if (isKeyboardOpen) 96.dp else 180.dp),
+                shape = RoundedCornerShape(18.dp),
+                elevation = CardDefaults.cardElevation(2.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
                     if (vm.cameraPermissionGranted && vm.canAddMorePhotos) {
                         CameraPreviewComponent(Modifier.fillMaxSize(), imageCapture)
                     } else if (vm.photoPaths.isNotEmpty()) {
@@ -416,35 +431,96 @@ fun CreateReportScreen(
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
                                 "Permiso de cámara requerido",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp
                             )
                         }
                     }
-                }
 
-                // BOTONES CÁMARA
+                    // Tira compacta de miniaturas superpuesta en la parte inferior de la cámara
+                    if (vm.photoPaths.isNotEmpty() && !isKeyboardOpen) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))
+                                    )
+                                )
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                items(vm.photoPaths, key = { it }) { path ->
+                                    Box(modifier = Modifier.size(52.dp)) {
+                                        AsyncImage(
+                                            model = File(path),
+                                            contentDescription = "Foto adjunta del reporte",
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .border(1.5.dp, Color.White, RoundedCornerShape(8.dp)),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(2.dp)
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.75f))
+                                                .clickable(enabled = !vm.isUploading) { vm.removePhoto(path) },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Eliminar foto",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. CONTROLES DE CÁMARA (ocultos solo mientras el teclado está abierto para dar aire al texto)
+            if (!isKeyboardOpen) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp),
+                            .height(44.dp),
                         enabled = vm.photoPaths.isNotEmpty() && !vm.isUploading,
                         onClick = { vm.resetPhotos() },
-                        shape = RoundedCornerShape(25),
+                        shape = RoundedCornerShape(22.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-                    ) { Text("Limpiar (${vm.photoPaths.size})") }
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            text = if (vm.photoPaths.isEmpty()) "Limpiar" else "Limpiar (${vm.photoPaths.size})",
+                            fontSize = 13.sp
+                        )
+                    }
 
                     Button(
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp),
+                            .height(44.dp),
                         enabled = vm.cameraPermissionGranted && vm.canAddMorePhotos && !vm.isUploading,
-                        shape = RoundedCornerShape(25),
+                        shape = RoundedCornerShape(22.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         onClick = {
                             val file = File(context.cacheDir, "photo_${System.currentTimeMillis()}.jpg")
                             imageCapture.takePicture(
@@ -468,92 +544,70 @@ fun CreateReportScreen(
                         } else {
                             "Agregar (${vm.photoPaths.size}/${CreateReportViewModel.MAX_PHOTOS})"
                         }
-                        Text(label, color = Color.White)
+                        Text(label, color = Color.White, fontSize = 13.sp)
                     }
                 }
+            }
 
-                // MINIATURAS DE FOTOS CAPTURADAS
-                if (vm.photoPaths.isNotEmpty()) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(vm.photoPaths, key = { it }) { path ->
-                            Box(modifier = Modifier.size(76.dp)) {
-                                AsyncImage(
-                                    model = File(path),
-                                    contentDescription = "Foto adjunta del reporte",
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(RoundedCornerShape(12.dp)),
-                                    contentScale = ContentScale.Crop
+            // 4. SELECTOR DE SEVERIDAD EN UNA SOLA LÍNEA COMPACTA
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Severidad",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f)
+                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    SeveridadReporte.entries.forEach { nivel ->
+                        val selected = vm.severidad == nivel
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(34.dp)
+                                .clickable(enabled = !vm.isUploading) { vm.onSeveridadSelected(nivel) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                            )
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = nivel.label,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
                                 )
-                                IconButton(
-                                    onClick = { vm.removePhoto(path) },
-                                    enabled = !vm.isUploading,
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(24.dp)
-                                        .background(Color.Black.copy(alpha = 0.65f), CircleShape)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Eliminar foto",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
                             }
                         }
                     }
                 }
+            }
 
-                // SELECTOR DE SEVERIDAD
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // 5. DESCRIPCIÓN CON MICRÓFONO INTEGRADO (sin fila extra desperdiciada)
+            OutlinedTextField(
+                value = vm.descripcion,
+                onValueChange = { vm.onDescripcionChange(it) },
+                placeholder = {
                     Text(
-                        text = "Nivel de severidad",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f)
+                        text = if (vm.isListening) "Escuchando..." else "Describe la barrera...",
+                        fontSize = 14.sp,
+                        color = if (vm.isListening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        SeveridadReporte.entries.forEach { nivel ->
-                            FilterChip(
-                                selected = vm.severidad == nivel,
-                                onClick = { vm.onSeveridadSelected(nivel) },
-                                enabled = !vm.isUploading,
-                                label = { Text(nivel.label) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-
-                // DESCRIPCIÓN
-                OutlinedTextField(
-                    value = vm.descripcion,
-                    onValueChange = { vm.onDescripcionChange(it) },
-                    placeholder = { Text("Describe la barrera...") },
-                    modifier = Modifier.fillMaxWidth(),
-                    maxLines = 3,
-                    enabled = !vm.isUploading,
-                    shape = RoundedCornerShape(12.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                        cursorColor = MaterialTheme.colorScheme.primary,
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent
-                    )
-                )
-
-                // MICRÓFONO
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                },
+                trailingIcon = {
                     IconButton(
                         onClick = {
                             focusManager.clearFocus()
@@ -563,41 +617,56 @@ fun CreateReportScreen(
                         enabled = vm.audioPermissionGranted && !vm.isUploading && !vm.isListening
                     ) {
                         Icon(
-                            Icons.Default.Mic,
+                            imageVector = Icons.Default.Mic,
                             contentDescription = "Entrada de voz",
+                            modifier = Modifier.alpha(micAlpha),
                             tint = if (vm.isListening) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                         )
                     }
-                    if (vm.isListening) {
-                        Text(
-                            "Escuchando...",
-                            modifier = Modifier.alpha(alpha),
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 1,
+                maxLines = 2,
+                enabled = !vm.isUploading,
+                shape = RoundedCornerShape(12.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                    cursorColor = MaterialTheme.colorScheme.primary,
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent
+                )
+            )
 
-            Spacer(modifier = Modifier.height(12.dp))
-
+            // 6. BOTÓN PRINCIPAL DE ENVÍO
             Button(
                 modifier = Modifier
-                    .fillMaxWidth(0.65f)
-                    .height(48.dp)
-                    .align(Alignment.CenterHorizontally),
-                enabled = vm.photoPaths.isNotEmpty() && vm.descripcion.isNotBlank() && !vm.isUploading && !vm.isLoggingOut,
-                shape = RoundedCornerShape(25),
+                    .fillMaxWidth()
+                    .height(48.dp),
+                enabled = vm.canSubmit,
+                shape = RoundedCornerShape(24.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                onClick = { vm.enviarReporte() }
+                onClick = {
+                    focusManager.clearFocus()
+                    vm.enviarReporte()
+                }
             ) {
+                val submitLabel = when {
+                    vm.isUploading -> "Enviando..."
+                    !vm.locationPermissionGranted -> "Activa permiso GPS para enviar"
+                    !vm.gpsEnabled -> "Activa el GPS para enviar"
+                    !vm.hasGpsFix -> "Esperando señal GPS..."
+                    else -> "Enviar reporte"
+                }
                 Text(
-                    if (vm.isUploading) "Enviando..." else "Enviar reporte",
+                    text = submitLabel,
                     fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
                     color = Color.White
                 )
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }

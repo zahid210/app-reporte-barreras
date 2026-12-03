@@ -53,7 +53,10 @@ class CreateReportViewModel(
     var isListening by mutableStateOf(false)
         private set
 
-    var currentLocation by mutableStateOf<Location?>(null)
+    var currentLatitude by mutableStateOf<Double?>(null)
+        private set
+
+    var currentLongitude by mutableStateOf<Double?>(null)
         private set
 
     var gpsEnabled by mutableStateOf(false)
@@ -73,6 +76,19 @@ class CreateReportViewModel(
 
     val canAddMorePhotos: Boolean
         get() = photoPaths.size < MAX_PHOTOS
+
+    val hasGpsFix: Boolean
+        get() = currentLatitude != null && currentLongitude != null
+
+    val isGpsReady: Boolean
+        get() = locationPermissionGranted && gpsEnabled && hasGpsFix
+
+    val canSubmit: Boolean
+        get() = photoPaths.isNotEmpty() &&
+            descripcion.isNotBlank() &&
+            isGpsReady &&
+            !isUploading &&
+            !isLoggingOut
 
     fun onSeveridadSelected(newSeveridad: SeveridadReporte) {
         severidad = newSeveridad
@@ -107,12 +123,20 @@ class CreateReportViewModel(
     }
 
     fun onLocationUpdate(location: Location?) {
-        currentLocation = location
+        onCoordinatesUpdate(location?.latitude, location?.longitude)
+    }
+
+    fun onCoordinatesUpdate(latitude: Double?, longitude: Double?) {
+        currentLatitude = latitude
+        currentLongitude = longitude
     }
 
     fun onGpsStatusChanged(enabled: Boolean) {
         gpsEnabled = enabled
-        if (!enabled) currentLocation = null
+        if (!enabled) {
+            currentLatitude = null
+            currentLongitude = null
+        }
     }
 
     fun onPermissionsUpdated(location: Boolean, camera: Boolean, audio: Boolean) {
@@ -151,6 +175,16 @@ class CreateReportViewModel(
     fun enviarReporte(onSuccess: () -> Unit = {}) {
         val currentPhotos = photoPaths
         if (isUploading || currentPhotos.isEmpty() || descripcion.isBlank()) return
+        if (!locationPermissionGranted) {
+            showFeedback("Otorga el permiso de ubicación para enviar el reporte.", isError = true)
+            return
+        }
+        val lat = currentLatitude
+        val lng = currentLongitude
+        if (!gpsEnabled || lat == null || lng == null) {
+            showFeedback("Activa el GPS y espera a obtener tu ubicación para enviar el reporte.", isError = true)
+            return
+        }
 
         viewModelScope.launch {
             isUploading = true
@@ -175,8 +209,8 @@ class CreateReportViewModel(
                 val saveResult = repository.saveReporte(
                     descripcion = descripcion,
                     severidad = severidad.label,
-                    latitude = currentLocation?.latitude,
-                    longitude = currentLocation?.longitude,
+                    latitude = lat,
+                    longitude = lng,
                     evidencias = uploadedEvidencias
                 )
 
