@@ -1,128 +1,151 @@
 package com.example.reportebarreras.data
 
+import android.util.Log
+import com.example.reportebarreras.BuildConfig
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.storage.storage
+import java.util.UUID
 
-object SupabaseRepository {
+object SupabaseRepository : ReportesRepository {
 
-    // Usamos el cliente centralizado desde nuestro objeto Singleton
-    private val client = SupabaseClient.client
+    private const val TAG = "SupabaseRepository"
+    private const val BUCKET_REPORTES = "reportes"
+    private const val TABLE_REPORTES = "reportes"
 
-    // --- AGREGAR ESTO ---
+    private val client get() = SupabaseClient.client
 
-    // Intentar recuperar la sesión (espera a que Supabase lea el disco)
-    suspend fun retrieveUserSession(): String? {
+    private fun logDebug(message: String) {
+        if (BuildConfig.DEBUG) Log.d(TAG, message)
+    }
+
+    private fun logError(message: String, error: Throwable) {
+        if (BuildConfig.DEBUG) Log.e(TAG, message, error)
+    }
+
+    override suspend fun retrieveUserSession(): String? {
         return try {
             client.auth.awaitInitialization()
-            val user = client.auth.currentUserOrNull()
-            user?.email
-        } catch (_: Exception) {
+            client.auth.currentUserOrNull()?.email
+        } catch (e: Exception) {
+            logError("No se pudo recuperar la sesión", e)
             null
         }
     }
 
-    // Cerrar Sesión
-    suspend fun logout() {
-        try {
+    override suspend fun logout(): Result<Unit> {
+        return try {
             client.auth.signOut()
+            Result.success(Unit)
         } catch (e: Exception) {
-            println("Error al cerrar sesión: ${e.message}")
+            logError("Error al cerrar sesión", e)
+            Result.failure(e)
         }
     }
 
-    // LOGIN OFICIAL
-    suspend fun login(email: String, password: String): Boolean {
+    override suspend fun login(email: String, password: String): Result<String> {
         return try {
+            val cleanEmail = email.trim().lowercase()
             client.auth.signInWith(Email) {
-                this.email = email.trim()
+                this.email = cleanEmail
                 this.password = password.trim()
             }
-            true
+            val verifiedEmail = getCurrentUserEmail() ?: cleanEmail
+            Result.success(verifiedEmail)
         } catch (e: Exception) {
-            println("ERROR LOGIN AUTH: ${e.message}")
-            false
+            logError("Error en login", e)
+            Result.failure(e)
         }
     }
 
-    // REGISTRO OFICIAL
-    suspend fun signUp(email: String, password: String): Boolean {
+    override suspend fun signUp(email: String, password: String): Result<Unit> {
         return try {
             client.auth.signUpWith(Email) {
-                this.email = email.trim()
+                this.email = email.trim().lowercase()
                 this.password = password.trim()
             }
-            true
+            Result.success(Unit)
         } catch (e: Exception) {
-            println("ERROR SIGNUP AUTH: ${e.message}")
-            false
+            logError("Error en registro", e)
+            Result.failure(e)
         }
     }
 
-    // OBTENER EMAIL DEL USUARIO ACTUAL
-    fun getCurrentUserEmail(): String? {
+    override fun getCurrentUserEmail(): String? {
         return client.auth.currentSessionOrNull()?.user?.email
     }
 
-    suspend fun uploadImage(bytes: ByteArray): String {
+    override suspend fun uploadImage(bytes: ByteArray): Result<String> {
+        if (bytes.isEmpty()) {
+            return Result.failure(IllegalArgumentException("La imagen capturada está vacía"))
+        }
         return try {
-            val fileName = "reporte_${System.currentTimeMillis()}.jpg"
-            val bucket = client.storage.from("reportes")
-
-            // Subir la imagen
+            val fileName = "reporte_${UUID.randomUUID()}.jpg"
+            val bucket = client.storage.from(BUCKET_REPORTES)
             bucket.upload(path = fileName, data = bytes)
-
             val publicUrl = bucket.publicUrl(fileName)
-
-            println("DEBUG: URL generada correctamente: $publicUrl")
-            publicUrl
+            if (publicUrl.isBlank()) {
+                Result.failure(IllegalStateException("No se obtuvo la URL pública de la imagen"))
+            } else {
+                logDebug("Imagen subida correctamente")
+                Result.success(publicUrl)
+            }
         } catch (e: Exception) {
-            println("ERROR UPLOAD STORAGE: ${e.message}")
-            ""
+            logError("Error al subir imagen a Storage", e)
+            Result.failure(e)
         }
     }
 
-    suspend fun saveReporte(
+    override suspend fun saveReporte(
         userEmail: String,
         descripcion: String,
         fotoUrl: String,
         latitude: Double?,
         longitude: Double?,
         mapsUrl: String?
-    ) {
-        try {
-            val dataToSend = mutableMapOf(
-                "user_email" to userEmail,
-                "descripcion" to descripcion,
-                "foto_url" to fotoUrl
+    ): Result<Unit> {
+        if (fotoUrl.isBlank()) {
+            return Result.failure(IllegalArgumentException("La URL de la foto es obligatoria"))
+        }
+        return try {
+            val nuevoReporte = NuevoReporte(
+                userEmail = userEmail,
+                descripcion = descripcion.trim(),
+                fotoUrl = fotoUrl,
+                latitude = latitude,
+                longitude = longitude,
+                mapsUrl = mapsUrl
             )
-
-            if (latitude != null && longitude != null) {
-                dataToSend["latitude"] = latitude.toString()
-                dataToSend["longitude"] = longitude.toString()
-            }
-
-            if (mapsUrl != null) {
-                dataToSend["maps_url"] = mapsUrl
-            }
-
-            client.postgrest["reportes"].insert(dataToSend)
-            println("DEBUG: Reporte insertado correctamente")
+            client.postgrest[TABLE_REPORTES].insert(nuevoReporte)
+            logDebug("Reporte insertado correctamente")
+            Result.success(Unit)
         } catch (e: Exception) {
-            println("ERROR SAVE REPORTE: ${e.message}")
+            logError("Error al guardar reporte", e)
+            Result.failure(e)
         }
     }
-    suspend fun getReportesByUser(email: String, limit: Int = 20, offset: Int = 0): List<Reporte> {
-        return client.from("reportes")
-            .select {
-                filter {
-                    eq("user_email", email)
-                }
-                order("created_at", order = Order.DESCENDING)
-                range(offset.toLong(), (offset + limit - 1).toLong())
-            }.decodeList<Reporte>()
+
+    override suspend fun getReportesByUser(
+        email: String,
+        limit: Int,
+        offset: Int
+    ): Result<List<Reporte>> {
+        return try {
+            val reportes = client.from(TABLE_REPORTES)
+                .select {
+                    filter {
+                        eq("user_email", email)
+                    }
+                    order("created_at", order = Order.DESCENDING)
+                    range(offset.toLong(), (offset + limit - 1).toLong())
+                }.decodeList<Reporte>()
+            Result.success(reportes)
+        } catch (e: Exception) {
+            logError("Error al obtener reportes", e)
+            Result.failure(e)
+        }
     }
 }

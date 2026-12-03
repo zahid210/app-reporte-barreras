@@ -1,4 +1,4 @@
-package com.example.reportebarreras.ui
+package com.example.reportebarreras.ui.login
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -36,17 +37,14 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun CustomButtonWithEffect(onClick: () -> Unit, text: String, enabled: Boolean = true) {
-
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    // 1. Obtenemos los colores del tema actual
     val azulInstitucional = MaterialTheme.colorScheme.secondary
-    val colorTextoBoton = Color.White // Mantenemos blanco para contraste sobre azul
+    val colorTextoBoton = Color.White
 
-    // 2. Definimos el fondo dinámico
     val backgroundColor = when {
-        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f) // Gris neutro del tema
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
         isPressed -> azulInstitucional.copy(alpha = 0.7f)
         else -> azulInstitucional
     }
@@ -63,7 +61,6 @@ fun CustomButtonWithEffect(onClick: () -> Unit, text: String, enabled: Boolean =
             contentColor = colorTextoBoton,
             disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         ),
-        // El borde ahora también es dinámico según el estado
         border = BorderStroke(1.5.dp, if (enabled) azulInstitucional else Color.Transparent),
         shape = RoundedCornerShape(8.dp),
         elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
@@ -71,7 +68,7 @@ fun CustomButtonWithEffect(onClick: () -> Unit, text: String, enabled: Boolean =
     ) {
         Text(
             text = text,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            fontWeight = FontWeight.Bold,
             fontSize = 16.sp
         )
     }
@@ -94,7 +91,6 @@ fun BottomBorderInput(
     val visual: VisualTransformation =
         if (isPassword && !passwordVisible) PasswordVisualTransformation() else VisualTransformation.None
 
-    // Colores adaptables
     val textColor = MaterialTheme.colorScheme.onBackground
     val borderColor = textColor.copy(alpha = 0.5f)
     val cursorColor = MaterialTheme.colorScheme.primary

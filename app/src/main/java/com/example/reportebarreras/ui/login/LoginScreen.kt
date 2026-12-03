@@ -1,4 +1,4 @@
-package com.example.reportebarreras.ui
+package com.example.reportebarreras.ui.login
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,35 +16,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.serialization.Serializable
 import com.example.reportebarreras.R
 
-@Serializable
-object Screen1 {
-    const val ROUTE = "screen1"
+object LoginRoute {
+    const val ROUTE = "login"
 }
 
 @Composable
-fun Screen1UI(
-    onGoToScreen2: (userEmail: String) -> Unit,
+fun LoginScreen(
+    onLoginSuccess: (userEmail: String) -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: Screen1ViewModel = viewModel()
+    viewModel: LoginViewModel = viewModel()
 ) {
     val scrollState = rememberScrollState()
 
-    // Usamos Column como contenedor principal para aplicar el recorte del Notch
     Column(
         modifier = modifier
             .fillMaxSize()
-            // Aplicamos el color de fondo del tema (Gris claro o Negro)
             .background(MaterialTheme.colorScheme.background)
-            // Esto genera el efecto de "corte" en el notch al hacer scroll
             .statusBarsPadding()
             .imePadding()
     ) {
@@ -56,13 +53,14 @@ fun Screen1UI(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // --- 1. Logos (Bloque Superior) ---
             Spacer(modifier = Modifier.height(40.dp))
 
             Image(
                 painter = painterResource(id = R.drawable.logo_uncp),
-                contentDescription = "logo_UNCP",
-                modifier = Modifier.width(280.dp).height(65.dp),
+                contentDescription = "Logo de la Universidad Nacional del Centro del Perú",
+                modifier = Modifier
+                    .width(280.dp)
+                    .height(65.dp),
                 contentScale = ContentScale.Fit
             )
 
@@ -70,19 +68,17 @@ fun Screen1UI(
 
             Image(
                 painter = painterResource(id = R.drawable.logo_fis),
-                contentDescription = "logo_FIS",
+                contentDescription = "Logo de la Facultad de Ingeniería de Sistemas",
                 modifier = Modifier.size(160.dp),
                 contentScale = ContentScale.Fit
             )
 
             Spacer(modifier = Modifier.height(60.dp))
 
-            // --- 3. Inputs (Formulario) ---
-            // Nota: Asegúrate de que BottomBorderInput use MaterialTheme.colorScheme.onBackground
             BottomBorderInput(
                 value = viewModel.user,
                 onValueChange = { viewModel.onUserChange(it) },
-                placeholder = "Usuario",
+                placeholder = "Correo electrónico",
                 isEmail = true,
                 heightDp = 50.dp,
                 innerPaddingDp = 6.dp,
@@ -101,7 +97,6 @@ fun Screen1UI(
                 leadingIcon = Icons.Filled.Lock
             )
 
-            // --- 4. Bloque de Error ---
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -111,8 +106,15 @@ fun Screen1UI(
                 if (viewModel.errorMessage.isNotEmpty()) {
                     Text(
                         text = viewModel.errorMessage,
-                        modifier = Modifier.semantics { contentDescription = viewModel.errorMessage },
-                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            contentDescription = viewModel.errorMessage
+                        },
+                        color = if (viewModel.isStatusError) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.secondary
+                        },
                         fontSize = 13.sp,
                         lineHeight = 16.sp,
                         textAlign = TextAlign.Center
@@ -122,12 +124,9 @@ fun Screen1UI(
                 }
             }
 
-            // --- 5. Acciones ---
             CustomButtonWithEffect(
                 onClick = {
-                    viewModel.login(onLoginSuccess = { email ->
-                        onGoToScreen2(email)
-                    })
+                    viewModel.login(onLoginSuccess = onLoginSuccess)
                 },
                 text = if (viewModel.isLoading) "CARGANDO..." else "INGRESAR",
                 enabled = !viewModel.isLoading
@@ -141,15 +140,17 @@ fun Screen1UI(
                 ) {
                     Text(
                         "¿No tienes cuenta? Regístrate",
-                        // Color adaptable para el texto secundario
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
                         fontSize = 14.sp
                     )
                 }
             }
 
-            // Espacio final incluyendo el padding de la barra de navegación
-            Spacer(modifier = Modifier.height(20.dp).navigationBarsPadding())
+            Spacer(
+                modifier = Modifier
+                    .height(20.dp)
+                    .navigationBarsPadding()
+            )
         }
     }
 }

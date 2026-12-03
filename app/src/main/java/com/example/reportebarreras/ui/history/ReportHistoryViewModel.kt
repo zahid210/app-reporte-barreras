@@ -1,4 +1,4 @@
-package com.example.reportebarreras.ui
+package com.example.reportebarreras.ui.history
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -6,15 +6,22 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.reportebarreras.data.Reporte
+import com.example.reportebarreras.data.ReportesRepository
 import com.example.reportebarreras.data.SupabaseRepository
 import kotlinx.coroutines.launch
 
-class Screen3ViewModel : ViewModel() {
+class ReportHistoryViewModel(
+    private val repository: ReportesRepository = SupabaseRepository,
+    private val pageSize: Int = 20
+) : ViewModel() {
 
     var reportes by mutableStateOf<List<Reporte>>(emptyList())
         private set
 
-    var isLoading by mutableStateOf(false)
+    var isInitialLoading by mutableStateOf(false)
+        private set
+
+    var isLoadingMore by mutableStateOf(false)
         private set
 
     var errorMessage by mutableStateOf<String?>(null)
@@ -25,34 +32,41 @@ class Screen3ViewModel : ViewModel() {
 
     private var currentPage = 0
     private var loadedEmail: String? = null
-    private val pageSize = 20
 
     fun cargarReportes(userEmail: String, refresh: Boolean = false) {
-        if (!refresh && loadedEmail == userEmail && reportes.isNotEmpty() && !hasMore) return
-        if (refresh) {
+        if (isInitialLoading || isLoadingMore) return
+        if (!refresh && loadedEmail == userEmail && !hasMore) return
+
+        val isFirstPage = refresh || loadedEmail != userEmail || reportes.isEmpty()
+        if (refresh || loadedEmail != userEmail) {
             currentPage = 0
             reportes = emptyList()
             hasMore = true
             loadedEmail = userEmail
         }
+
         viewModelScope.launch {
-            isLoading = true
+            if (isFirstPage) {
+                isInitialLoading = true
+            } else {
+                isLoadingMore = true
+            }
             errorMessage = null
-            try {
-                val results = SupabaseRepository.getReportesByUser(
-                    email = userEmail,
-                    limit = pageSize,
-                    offset = currentPage * pageSize
-                )
+
+            repository.getReportesByUser(
+                email = userEmail,
+                limit = pageSize,
+                offset = currentPage * pageSize
+            ).onSuccess { results ->
                 if (results.size < pageSize) hasMore = false
                 reportes = reportes + results
                 currentPage++
-            } catch (e: Exception) {
-                e.printStackTrace()
+            }.onFailure {
                 errorMessage = "No se pudieron cargar los reportes."
-            } finally {
-                isLoading = false
             }
+
+            isInitialLoading = false
+            isLoadingMore = false
         }
     }
 }

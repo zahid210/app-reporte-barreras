@@ -1,5 +1,6 @@
 package com.example.reportebarreras.navigation
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -17,29 +18,28 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.example.reportebarreras.data.SupabaseRepository
-import com.example.reportebarreras.ui.Screen1
-import com.example.reportebarreras.ui.Screen1UI
-import com.example.reportebarreras.ui.Screen2
-import com.example.reportebarreras.ui.Screen2UI
-import com.example.reportebarreras.ui.Screen3
-import com.example.reportebarreras.ui.Screen3UI
+import com.example.reportebarreras.ui.history.ReportHistoryRoute
+import com.example.reportebarreras.ui.history.ReportHistoryScreen
+import com.example.reportebarreras.ui.login.LoginRoute
+import com.example.reportebarreras.ui.login.LoginScreen
+import com.example.reportebarreras.ui.report.CreateReportRoute
+import com.example.reportebarreras.ui.report.CreateReportScreen
 
 @Composable
 fun AppNavigation(navController: NavHostController) {
     var isLoadingSession by remember { mutableStateOf(true) }
-    var startDestination by remember { mutableStateOf(Screen1.ROUTE) }
+    var startDestination by remember { mutableStateOf(LoginRoute.ROUTE) }
 
     LaunchedEffect(Unit) {
         val email = SupabaseRepository.retrieveUserSession()
         startDestination = if (email != null) {
-            Screen2.createRoute(email)
+            CreateReportRoute.createRoute(email)
         } else {
-            Screen1.ROUTE
+            LoginRoute.ROUTE
         }
         isLoadingSession = false
     }
 
-    // Usamos AnimatedContent para que el paso de "Carga" a "NavHost" sea suave
     AnimatedContent(
         targetState = isLoadingSession,
         transitionSpec = {
@@ -48,7 +48,6 @@ fun AppNavigation(navController: NavHostController) {
         label = "SplashToMainTransition"
     ) { loading ->
         if (loading) {
-            // ACTUALIZADO: Usamos el color del tema para evitar flashazos en Modo Oscuro
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -59,46 +58,48 @@ fun AppNavigation(navController: NavHostController) {
                 navController = navController,
                 startDestination = startDestination
             ) {
-                // --- PANTALLA 1: LOGIN ---
-                composable(Screen1.ROUTE) {
-                    Screen1UI(
-                        onGoToScreen2 = { email ->
-                            navController.navigate(Screen2.createRoute(email)) {
-                                popUpTo(Screen1.ROUTE) { inclusive = true }
+                composable(LoginRoute.ROUTE) {
+                    LoginScreen(
+                        onLoginSuccess = { email ->
+                            navController.navigate(CreateReportRoute.createRoute(email)) {
+                                popUpTo(LoginRoute.ROUTE) { inclusive = true }
                             }
                         }
                     )
                 }
 
-                // --- PANTALLA 2: PRINCIPAL (Reportar) ---
                 composable(
-                    route = Screen2.ROUTE,
+                    route = CreateReportRoute.ROUTE,
                     arguments = listOf(navArgument("email") { type = NavType.StringType })
                 ) { backStackEntry ->
-                    val email = backStackEntry.arguments?.getString("email") ?: ""
+                    val rawEmail = backStackEntry.arguments?.getString("email").orEmpty()
+                    val email = Uri.decode(rawEmail).ifBlank {
+                        SupabaseRepository.getCurrentUserEmail().orEmpty()
+                    }
 
-                    Screen2UI(
+                    CreateReportScreen(
                         userEmail = email,
                         onLogout = {
-                            navController.navigate(Screen1.ROUTE) {
-                                popUpTo(0)
+                            navController.navigate(LoginRoute.ROUTE) {
+                                popUpTo(0) { inclusive = true }
                             }
                         },
-                        // NUEVO: Navegación hacia el historial de reportes
                         onGoToHistory = {
-                            navController.navigate(Screen3.createRoute(email))
+                            navController.navigate(ReportHistoryRoute.createRoute(email))
                         }
                     )
                 }
 
-                // --- PANTALLA 3: HISTORIAL DE REPORTES ---
                 composable(
-                    route = Screen3.ROUTE,
+                    route = ReportHistoryRoute.ROUTE,
                     arguments = listOf(navArgument("email") { type = NavType.StringType })
                 ) { backStackEntry ->
-                    val email = backStackEntry.arguments?.getString("email") ?: ""
+                    val rawEmail = backStackEntry.arguments?.getString("email").orEmpty()
+                    val email = Uri.decode(rawEmail).ifBlank {
+                        SupabaseRepository.getCurrentUserEmail().orEmpty()
+                    }
 
-                    Screen3UI(
+                    ReportHistoryScreen(
                         userEmail = email,
                         onBack = {
                             navController.popBackStack()

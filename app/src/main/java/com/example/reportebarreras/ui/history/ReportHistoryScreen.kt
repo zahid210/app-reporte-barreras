@@ -1,5 +1,6 @@
-package com.example.reportebarreras.ui
+package com.example.reportebarreras.ui.history
 
+import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,20 +19,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.serialization.Serializable
 
-@Serializable
-object Screen3 {
-    const val ROUTE = "screen3/{email}"
-    fun createRoute(email: String) = "screen3/$email"
+object ReportHistoryRoute {
+    const val ROUTE = "history/{email}"
+    fun createRoute(email: String) = "history/${Uri.encode(email)}"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Screen3UI(
+fun ReportHistoryScreen(
     userEmail: String,
     onBack: () -> Unit,
-    vm: Screen3ViewModel = viewModel()
+    vm: ReportHistoryViewModel = viewModel()
 ) {
     val listState = rememberLazyListState()
 
@@ -41,9 +40,13 @@ fun Screen3UI(
 
     val shouldLoadMore = remember {
         derivedStateOf {
-            val lastVisibleItem = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            lastVisibleItem >= listState.layoutInfo.totalItemsCount - 3
-                    && vm.hasMore && !vm.isLoading
+            val totalItems = listState.layoutInfo.totalItemsCount
+            val lastVisibleItem = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            totalItems > 0 &&
+                lastVisibleItem >= totalItems - 3 &&
+                vm.hasMore &&
+                !vm.isInitialLoading &&
+                !vm.isLoadingMore
         }
     }
 
@@ -79,7 +82,6 @@ fun Screen3UI(
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
-
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -87,7 +89,7 @@ fun Screen3UI(
                 .padding(horizontal = 16.dp)
         ) {
             when {
-                vm.isLoading -> {
+                vm.isInitialLoading && vm.reportes.isEmpty() -> {
                     CircularProgressIndicator(
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -96,18 +98,19 @@ fun Screen3UI(
                     )
                 }
 
-                vm.errorMessage != null -> {
+                vm.errorMessage != null && vm.reportes.isEmpty() -> {
                     Column(
                         modifier = Modifier
                             .align(Alignment.Center)
                             .semantics { contentDescription = vm.errorMessage ?: "Error" },
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = vm.errorMessage!!,
+                            text = vm.errorMessage ?: "Error al cargar reportes.",
                             color = MaterialTheme.colorScheme.error
                         )
-                        Button(onClick = { vm.cargarReportes(userEmail) }) {
+                        Button(onClick = { vm.cargarReportes(userEmail, refresh = true) }) {
                             Text("Reintentar")
                         }
                     }
@@ -131,13 +134,19 @@ fun Screen3UI(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)
                     ) {
-                        items(vm.reportes) { reporte ->
+                        items(
+                            items = vm.reportes,
+                            key = { it.id }
+                        ) { reporte ->
                             ReporteCard(reporte = reporte)
                         }
-                        if (vm.hasMore || vm.isLoading) {
-                            item {
+
+                        if (vm.isLoadingMore) {
+                            item(key = "loading_more_footer") {
                                 Box(
-                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     CircularProgressIndicator(
@@ -147,6 +156,23 @@ fun Screen3UI(
                                         strokeWidth = 2.dp,
                                         color = MaterialTheme.colorScheme.primary
                                     )
+                                }
+                            }
+                        } else if (vm.errorMessage != null) {
+                            item(key = "pagination_error_footer") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = vm.errorMessage ?: "",
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                    TextButton(onClick = { vm.cargarReportes(userEmail) }) {
+                                        Text("Reintentar carga")
+                                    }
                                 }
                             }
                         }
